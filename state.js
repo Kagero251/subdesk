@@ -1,0 +1,45 @@
+// データの形とバックアップ検証
+export const SCHEMA_VERSION = 1;
+
+export const emptyState = () => ({
+  schemaVersion: SCHEMA_VERSION,
+  works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [],
+  currentWorkId: null, currentChapterId: null, currentNoteId: null,
+  nextId: 1,
+});
+
+export function validateState(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('形式が違います');
+  // Accept both the wrapped form {schemaVersion, exportedAt, state} and the legacy flat form.
+  const st = (data.state && typeof data.state === 'object') ? data.state : data;
+  for (const version of [data.schemaVersion, st.schemaVersion]) {
+    if (version !== undefined && version !== SCHEMA_VERSION) throw new Error(`未対応の版です（schemaVersion: ${version}）`);
+  }
+  for (const key of ['works','chapters','notes','timeline','relations','progress']) {
+    if (!Array.isArray(st[key])) throw new Error(`${key} がありません`);
+    for (const item of st[key]) {
+      if (!item || typeof item !== 'object' || !Number.isInteger(item.id) || item.id <= 0) throw new Error(`${key} の項目が不正です`);
+    }
+  }
+  for (const key of ['works','chapters','notes','timeline','relations','progress']) {
+    const ids = st[key].map((i) => i.id);
+    if (new Set(ids).size !== ids.length) throw new Error(`${key} のIDが重複しています`);
+  }
+  const workIds = new Set(st.works.map((w) => w.id));
+  for (const c of st.chapters) if (c.workId != null && !workIds.has(c.workId)) throw new Error('章の作品参照が不正です');
+  for (const n of st.notes) if (n.workId != null && !workIds.has(n.workId)) throw new Error('メモの作品参照が不正です');
+  for (const t of st.timeline) if (t.workId != null && !workIds.has(t.workId)) throw new Error('年表の作品参照が不正です');
+  for (const r of st.relations) if (r.workId != null && !workIds.has(r.workId)) throw new Error('関係図の作品参照が不正です');
+  for (const pr of st.progress) {
+    if (pr.date !== undefined && (typeof pr.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pr.date))) throw new Error('進捗の日付が不正です');
+  }
+  if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
+  if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
+  if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
+  if (st.nextId !== undefined && !Number.isSafeInteger(st.nextId)) throw new Error('nextId が不正です');
+  const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
+  // IDs may overlap across collections in migrated data; uid() uses one shared
+  // counter, so keeping nextId above every existing ID prevents new collisions.
+  const nextId = (Number.isSafeInteger(st.nextId) && st.nextId > maxId) ? st.nextId : maxId + 1;
+  return { ...emptyState(), ...st, schemaVersion: SCHEMA_VERSION, nextId };
+}

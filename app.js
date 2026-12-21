@@ -1,15 +1,9 @@
 import { parseTtfCmap, layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js';
+import { loadState, writeState } from './storage.js';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
-const DB_NAME = 'subdesk-standalone';
-const STORE = 'state';
-const SCHEMA_VERSION = 1;
 
-const emptyState = () => ({
-  schemaVersion: SCHEMA_VERSION,
-  works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [],
-  currentWorkId: null, currentChapterId: null, currentNoteId: null,
-  nextId: 1,
-});
 
 let state = emptyState();
 const $ = (id) => document.getElementById(id);
@@ -24,40 +18,13 @@ function toast(msg) {
   setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ---------- IndexedDB ----------
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-async function loadState() {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE).objectStore(STORE).get('main');
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
 let saveTimer = null;
 let saveQueue = Promise.resolve();
 let dbBlocked = false;
-async function writeState() {
-  const db = await openDb();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)), 'main');
-    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error || new Error('保存が中断されました'));
-  });
-  db.close();
-}
 function flushSave() {
   if (dbBlocked) return Promise.resolve();
   clearTimeout(saveTimer); saveTimer = null;
-  saveQueue = saveQueue.then(writeState).then(() => {
+  saveQueue = saveQueue.then(() => writeState(state)).then(() => {
     const t = new Date();
     $('saveState').textContent = `保存済み ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
   }).catch((err) => {
@@ -75,42 +42,6 @@ function save() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', () => flushSave());
 
-// ---------- backup validation ----------
-function validateState(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('形式が違います');
-  // Accept both the wrapped form {schemaVersion, exportedAt, state} and the legacy flat form.
-  const st = (data.state && typeof data.state === 'object') ? data.state : data;
-  for (const version of [data.schemaVersion, st.schemaVersion]) {
-    if (version !== undefined && version !== SCHEMA_VERSION) throw new Error(`未対応の版です（schemaVersion: ${version}）`);
-  }
-  for (const key of ['works','chapters','notes','timeline','relations','progress']) {
-    if (!Array.isArray(st[key])) throw new Error(`${key} がありません`);
-    for (const item of st[key]) {
-      if (!item || typeof item !== 'object' || !Number.isInteger(item.id) || item.id <= 0) throw new Error(`${key} の項目が不正です`);
-    }
-  }
-  for (const key of ['works','chapters','notes','timeline','relations','progress']) {
-    const ids = st[key].map((i) => i.id);
-    if (new Set(ids).size !== ids.length) throw new Error(`${key} のIDが重複しています`);
-  }
-  const workIds = new Set(st.works.map((w) => w.id));
-  for (const c of st.chapters) if (c.workId != null && !workIds.has(c.workId)) throw new Error('章の作品参照が不正です');
-  for (const n of st.notes) if (n.workId != null && !workIds.has(n.workId)) throw new Error('メモの作品参照が不正です');
-  for (const t of st.timeline) if (t.workId != null && !workIds.has(t.workId)) throw new Error('年表の作品参照が不正です');
-  for (const r of st.relations) if (r.workId != null && !workIds.has(r.workId)) throw new Error('関係図の作品参照が不正です');
-  for (const pr of st.progress) {
-    if (pr.date !== undefined && (typeof pr.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pr.date))) throw new Error('進捗の日付が不正です');
-  }
-  if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
-  if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
-  if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
-  if (st.nextId !== undefined && !Number.isSafeInteger(st.nextId)) throw new Error('nextId が不正です');
-  const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
-  // IDs may overlap across collections in migrated data; uid() uses one shared
-  // counter, so keeping nextId above every existing ID prevents new collisions.
-  const nextId = (Number.isSafeInteger(st.nextId) && st.nextId > maxId) ? st.nextId : maxId + 1;
-  return { ...emptyState(), ...st, schemaVersion: SCHEMA_VERSION, nextId };
-}
 
 // ---------- helpers ----------
 export function countChars(text) {
@@ -127,15 +58,6 @@ function download(name, blob) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ---------- render ----------
-const NOTICE_PRESETS = [
-  ['no-repost', '本誌の無断転載・複製・アップロードを禁じます。'],
-  ['unofficial', '本誌は個人が制作した非公式の二次創作です。原作者・出版社・公式とは一切関係ありません。'],
-  ['no-online', '本誌の内容の一部または全部を、インターネット上に公開することを禁じます。'],
-  ['no-resale', 'ネットオークションやフリマアプリへの出品など、本誌の転売行為はお断りします。'],
-  ['disposal', '手放す際は、一般の方の目に触れないようにしたうえで可燃ゴミとして処分してください。'],
-  ['no-repost-en', 'Do not repost, reproduce, or upload this book without permission.'],
-];
-const ADULT_NOTICES = ['本誌は成人向け（R18）作品です。18歳未満の方の閲覧・購入はお断りします。', 'This book contains adult content. Not for readers under 18.'];
 function render() {
   const ws = $('workSelect');
   ws.innerHTML = state.works.map((w) => `<option value="${w.id}">${esc(w.title || '（無題）')}</option>`).join('')
@@ -388,7 +310,7 @@ function bind() {
         : '読み込むと現在のデータを置き換えます。よろしいですか？')) return;
       state = validated;
       try {
-        await writeState();
+        await writeState(state);
       } catch (err) {
         dbBlocked = true;
         $('saveState').textContent = '復元できませんでした';
