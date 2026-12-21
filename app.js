@@ -86,12 +86,24 @@ function validateState(data) {
   for (const key of ['works','chapters','notes','timeline','relations','progress']) {
     if (!Array.isArray(st[key])) throw new Error(`${key} がありません`);
     for (const item of st[key]) {
-      if (!item || typeof item !== 'object' || typeof item.id !== 'number') throw new Error(`${key} の項目が不正です`);
+      if (!item || typeof item !== 'object' || !Number.isInteger(item.id) || item.id <= 0) throw new Error(`${key} の項目が不正です`);
     }
+  }
+  for (const key of ['works','chapters','notes','timeline','relations','progress']) {
+    const ids = st[key].map((i) => i.id);
+    if (new Set(ids).size !== ids.length) throw new Error(`${key} のIDが重複しています`);
   }
   const workIds = new Set(st.works.map((w) => w.id));
   for (const c of st.chapters) if (c.workId != null && !workIds.has(c.workId)) throw new Error('章の作品参照が不正です');
   for (const n of st.notes) if (n.workId != null && !workIds.has(n.workId)) throw new Error('メモの作品参照が不正です');
+  for (const t of st.timeline) if (t.workId != null && !workIds.has(t.workId)) throw new Error('年表の作品参照が不正です');
+  for (const r of st.relations) if (r.workId != null && !workIds.has(r.workId)) throw new Error('関係図の作品参照が不正です');
+  for (const pr of st.progress) {
+    if (pr.date !== undefined && (typeof pr.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pr.date))) throw new Error('進捗の日付が不正です');
+  }
+  if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
+  if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
+  if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
   const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
   const nextId = (typeof st.nextId === 'number' && st.nextId > maxId) ? st.nextId : maxId + 1;
   return { ...emptyState(), ...st, schemaVersion: SCHEMA_VERSION, nextId };
@@ -114,10 +126,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':
 // ---------- render ----------
 function render() {
   const ws = $('workSelect');
-  ws.innerHTML = state.works.map((w) => `<option value="${w.id}">${esc(w.title || '（無題）')}</option>`).join('');
-  if (work()) ws.value = String(work().id);
+  ws.innerHTML = state.works.map((w) => `<option value="${w.id}">${esc(w.title || '（無題）')}</option>`).join('')
+    + '<option value="0">（未分類）</option>';
+  ws.value = String(state.currentWorkId ?? state.works[0]?.id ?? 0);
   $('workTitle').value = work()?.title || '';
-  const chs = state.chapters.filter((c) => c.workId === state.currentWorkId)
+  const chs = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
     .sort((a, b) => a.order - b.order);
   const cs = $('chapterSelect');
   cs.innerHTML = chs.map((c) => `<option value="${c.id}">${esc(c.title || '（無題の章）')}</option>`).join('');
@@ -128,14 +141,14 @@ function render() {
   $('chapterList').innerHTML = chs.map((c) =>
     `<button class="item ${c.id === state.currentChapterId ? 'selected' : ''}" data-chapter="${c.id}"><span>${esc(c.title || '（無題の章）')}</span><small>${countChars(c.body)}字</small></button>`).join('') || '<p class="muted">章はまだありません</p>';
   const cat = $('noteCategory').value;
-  const notes = state.notes.filter((n) => n.workId === state.currentWorkId && n.category === cat);
+  const notes = state.notes.filter((n) => (state.currentWorkId === 0 ? n.workId == null : n.workId === state.currentWorkId) && n.category === cat);
   $('noteList').innerHTML = notes.map((n) =>
     `<button class="item ${n.id === state.currentNoteId ? 'selected' : ''}" data-note="${n.id}"><span>${esc(n.title || '（無題）')}</span></button>`).join('') || '<p class="muted">メモはまだありません</p>';
   if (document.activeElement !== $('noteTitle')) $('noteTitle').value = note()?.title || '';
   if (document.activeElement !== $('noteBody')) $('noteBody').value = note()?.body || '';
   const itemText = (i) => i.text || (i.title ? `${i.era ? i.era + '：' : ''}${i.title}${i.detail ? ' ― ' + i.detail : ''}`
     : (i.fromName ? `${i.fromName} → ${i.toName}${i.label ? '（' + i.label + '）' : ''}` : ''));
-  const list = (items, key) => items.filter((i) => i.workId === state.currentWorkId)
+  const list = (items, key) => items.filter((i) => state.currentWorkId === 0 ? i.workId == null : i.workId === state.currentWorkId)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((i) => `<div class="item"><span>${esc(itemText(i))}</span><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
   $('timelineList').innerHTML = list(state.timeline, 'timeline');
@@ -143,7 +156,7 @@ function render() {
   const total = state.chapters.reduce((a, c) => a + countChars(c.body), 0);
   $('progressSummary').textContent = `累計 ${total}字 ／ 記録 ${state.progress.length}件`;
   $('progressList').innerHTML = [...state.progress].reverse()
-    .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${p.date}</small></div>`).join('') || '<p class="muted">まだありません</p>';
+    .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); switchTab('editor'); });
   document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => {
@@ -165,9 +178,10 @@ function newWork(title = '新しい作品') {
   save(); render();
 }
 function newChapter(title = '新しい章', renderAfter = true) {
-  if (!work()) return;
-  const order = state.chapters.filter((c) => c.workId === work().id).length;
-  const c = { id: uid(), workId: work().id, title, body: '', synopsis: '', status: 'draft', memo: '', order, createdAt: now(), updatedAt: now() };
+  if (!work() && state.currentWorkId !== 0) return;
+  const wid = work() ? work().id : null;
+  const order = state.chapters.filter((c) => c.workId === wid).length;
+  const c = { id: uid(), workId: wid, title, body: '', synopsis: '', status: 'draft', memo: '', order, createdAt: now(), updatedAt: now() };
   state.chapters.push(c); state.currentChapterId = c.id;
   if (renderAfter) { save(); render(); }
 }
@@ -202,7 +216,7 @@ function bind() {
   });
   $('workSelect').onchange = (e) => {
     state.currentWorkId = Number(e.target.value);
-    state.currentChapterId = state.chapters.find((c) => c.workId === state.currentWorkId)?.id ?? null;
+    state.currentChapterId = state.chapters.find((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)?.id ?? null;
     state.currentNoteId = null; save(); render();
   };
   $('newWorkBtn').onclick = () => newWork();
@@ -245,8 +259,8 @@ function bind() {
   $('boutenBtn').onclick = () => wrapSelection('《《', '》》');
   $('noteCategory').onchange = () => { state.currentNoteId = null; render(); };
   $('newNoteBtn').onclick = () => {
-    if (!work()) return;
-    const n = { id: uid(), workId: work().id, category: $('noteCategory').value, title: '新しいメモ', body: '', createdAt: now(), updatedAt: now() };
+    if (!work() && state.currentWorkId !== 0) return;
+    const n = { id: uid(), workId: work() ? work().id : null, category: $('noteCategory').value, title: '新しいメモ', body: '', createdAt: now(), updatedAt: now() };
     state.notes.push(n); state.currentNoteId = n.id; save(); render();
   };
   $('saveNoteBtn').onclick = () => {
@@ -325,7 +339,16 @@ async function init() {
     return;
   }
   if (saved) {
-    try { state = validateState(saved); } catch { state = { ...emptyState(), ...saved }; }
+    try {
+      state = validateState(saved);
+    } catch (err) {
+      dbBlocked = true;
+      $('saveState').textContent = '保存データが壊れています';
+      toast(`保存データの検証に失敗しました: ${err.message}。上書きを避けるため編集と保存を止めています。バックアップJSONの読み込みで復元できます`);
+      render();
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+      return;
+    }
   }
   if (!state.works.length) {
     newWork('はじめの作品');
