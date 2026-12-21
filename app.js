@@ -357,8 +357,22 @@ function bind() {
     toast('PDFを生成しています…');
     try {
       const { fontBytes, font, fontStream } = await loadFont();
-      const pages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
+      const colo = work()?.colophon || {};
+      const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
+      const bodyPages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
+      const lines = [{ text: work()?.title || '', size: 13, gap: 18 }];
+      if (colo.subtitle) lines.push({ text: colo.subtitle, size: 9.5, gap: 16 });
+      lines.push({ text: '' });
+      for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
+      for (const row of colo.publishRows || []) if (row.value) lines.push({ text: `${row.label}　${row.value}` });
+      if (work()?.author) lines.push({ text: `著者　${work().author}` });
+      if (work()?.publisher) lines.push({ text: `発行　${work().publisher}` });
+      for (const row of colo.contactRows || []) if (row.value) lines.push({ text: `${row.label}　${row.value}` });
+      if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
+      for (const n of colo.notices || []) if (n) lines.push({ text: n, size: 7.5 });
+      if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 7.5 });
+      const pages = [...front, ...bodyPages, { type: 'colophon', lines }];
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '' });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('作品全体の縦書きPDFを出力しました');

@@ -202,6 +202,44 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         x += (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size;
       }
     };
+    if (!Array.isArray(pageEntry) && pageEntry.type) {
+      // Hidden folio at the gutter-side lower corner.
+      const hiddenX = odd ? pageW - 3 * MM - 0.7 * MM - textWidth(folio, 7) : 3 * MM + 0.7 * MM;
+      drawHorizontal(folio, hiddenX, 3 * MM + 5 * MM, 7);
+      if (pageEntry.type === 'notice' && pageEntry.text) {
+        const lines = pageEntry.text.split('\n');
+        const size = 9, adv = 9, linePitch = 14;
+        const maxLen = Math.max(...lines.map((l) => [...l].length), 1);
+        const scale = Math.min(1, (40 * adv) / (maxLen * adv), (15 * linePitch) / (lines.length * linePitch));
+        const fs = size * scale, fa = adv * scale, fp = linePitch * scale;
+        const blockW = (lines.length - 1) * fp;
+        const startX = pageW / 2 + blockW / 2;
+        lines.forEach((line, li) => {
+          const chars = [...line];
+          const startY = pageH / 2 + (chars.length * fa) / 2;
+          chars.forEach((ch, ri) => {
+            if (ch === ' ' || ch === '　') return;
+            cmds.push(glyphCmd(ch, startX - li * fp - fs / 2, startY - ri * fa - fs * 0.82, fs));
+          });
+        });
+      }
+      if (pageEntry.type === 'colophon') {
+        const left = 16 * MM + 3 * MM, right = pageW - 16 * MM - 3 * MM;
+        const width = right - left;
+        let y = 42 * MM;
+        const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
+        rule(y + 8); y -= 6;
+        for (const line of pageEntry.lines || []) {
+          if (!line.text) { y -= 6; continue; }
+          let size = line.size || 8.5;
+          while (textWidth(line.text, size) > width && size > 5) size -= 0.5;
+          drawHorizontal(line.text, left, y, size);
+          y -= (line.gap || 13);
+        }
+        rule(y + 4);
+      }
+      return cmds.join('\n');
+    }
     drawHorizontal(folio, folioCenterX - textWidth(folio, headSize) / 2, headY, headSize);
     if (head) {
       if (odd) drawHorizontal(head, folioCenterX + 6 * MM, headY, headSize);
