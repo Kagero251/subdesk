@@ -1,0 +1,28 @@
+:root{--bg:#f4efe6;--surface:#fffdf8;--ink:#3d362c;--muted:#8a7f6d;--accent:#7a5c3e;--line:#ddd2bf;--danger:#a33}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface)}
+.brand{font-weight:700}.brand span{font-size:.75em;color:var(--muted);font-weight:400}
+button,.file-btn{font:inherit;font-size:.9em;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer}
+button:active{background:#efe6d4}
+.header-actions{display:flex;gap:8px}
+.tabs,.subtabs{display:flex;gap:6px;padding:8px 14px 0}
+.tabs button,.subtabs button{border-bottom:none;border-radius:8px 8px 0 0}
+.tabs button.active,.subtabs button.active{background:var(--surface);font-weight:700}
+main{padding:12px 14px 40px;max-width:860px;margin:0 auto}
+.tab,.sub{display:none}.tab.active,.sub.active{display:block}
+.row{display:flex;gap:8px;margin:8px 0;align-items:center}
+.row>*{flex:0 1 auto}.row select,.row input[type=text]{flex:1 1 auto;min-width:0}
+select,input[type=text],textarea{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+textarea{min-height:46vh;line-height:1.9;resize:vertical}
+textarea.small{min-height:22vh}
+.toolbar{display:flex;gap:8px;align-items:center;margin:8px 0}
+.muted{color:var(--muted);font-size:.85em}
+.list{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.list .item{display:flex;justify-content:space-between;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface);text-align:left;width:100%}
+.list .item.selected{outline:2px solid var(--accent)}
+.list .item small{color:var(--muted)}
+.danger-left{order:-1;color:var(--danger)}
+.output-row button{flex:1}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#3d362c;color:#fff;padding:9px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s;font-size:.9em}
+#toast.show{opacity:1;transform:translateX(-50%)}

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>サブデスク（独立版・試作）</title>
+<meta name="theme-color" content="#f4efe6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">サブデスク <span>独立版・試作</span></div>
+  <div class="header-actions">
+    <button id="exportBtn" type="button">書き出し</button>
+    <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/json,.json" hidden></label>
+  </div>
+</header>
+<nav class="tabs">
+  <button data-tab="editor" class="active" type="button">執筆</button>
+  <button data-tab="info" type="button">情報</button>
+</nav>
+<main>
+  <section id="tab-editor" class="tab active">
+    <div class="row">
+      <select id="workSelect" aria-label="作品"></select>
+      <button id="newWorkBtn" type="button">＋作品</button>
+      <button id="deleteWorkBtn" class="danger-left" type="button">削除</button>
+    </div>
+    <input id="workTitle" type="text" placeholder="作品タイトル（新しいタイトルで新しい作品）">
+    <div class="row">
+      <select id="chapterSelect" aria-label="章"></select>
+      <button id="newChapterBtn" type="button">＋章</button>
+      <button id="deleteChapterBtn" class="danger-left" type="button">削除</button>
+    </div>
+    <input id="chapterTitle" type="text" placeholder="章タイトル">
+    <div class="toolbar">
+      <button id="rubyBtn" type="button">ルビ</button>
+      <button id="boutenBtn" type="button">傍点</button>
+      <span id="charCount" class="muted"></span>
+      <span id="saveState" class="muted"></span>
+    </div>
+    <textarea id="chapterBody" placeholder="本文を書く"></textarea>
+    <div class="row output-row">
+      <button id="txtBtn" type="button">TXT出力</button>
+      <button id="pdfBtn" type="button">縦書きPDF</button>
+    </div>
+  </section>
+  <section id="tab-info" class="tab">
+    <nav class="subtabs">
+      <button data-sub="notes" class="active" type="button">メモ</button>
+      <button data-sub="timeline" type="button">年表</button>
+      <button data-sub="relations" type="button">関係図</button>
+      <button data-sub="chapters" type="button">章</button>
+      <button data-sub="progress" type="button">進捗</button>
+    </nav>
+    <div id="sub-notes" class="sub active">
+      <div class="row">
+        <select id="noteCategory">
+          <option value="character">登場人物</option>
+          <option value="idea">構想</option>
+          <option value="world">世界観</option>
+          <option value="foreshadow">伏線</option>
+          <option value="trivia">小ネタ・雑感</option>
+        </select>
+        <button id="newNoteBtn" type="button">＋メモ</button>
+      </div>
+      <div id="noteList" class="list"></div>
+      <input id="noteTitle" type="text" placeholder="メモのタイトル">
+      <textarea id="noteBody" class="small" placeholder="短く、トピックごとに"></textarea>
+      <div class="row"><button id="saveNoteBtn" type="button">メモを保存</button><button id="deleteNoteBtn" type="button">削除</button></div>
+    </div>
+    <div id="sub-timeline" class="sub">
+      <div class="row"><input id="timelineText" type="text" placeholder="出来事"><button id="addTimelineBtn" type="button">追加</button></div>
+      <div id="timelineList" class="list"></div>
+    </div>
+    <div id="sub-relations" class="sub">
+      <div class="row"><input id="relationText" type="text" placeholder="誰と誰が、どう関わっているか"><button id="addRelationBtn" type="button">追加</button></div>
+      <div id="relationList" class="list"></div>
+    </div>
+    <div id="sub-chapters" class="sub"><div id="chapterList" class="list"></div></div>
+    <div id="sub-progress" class="sub">
+      <div class="row"><input id="progressText" type="text" placeholder="今日の進捗"><button id="addProgressBtn" type="button">記録</button></div>
+      <div id="progressSummary" class="muted"></div>
+      <div id="progressList" class="list"></div>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

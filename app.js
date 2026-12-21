@@ -1,0 +1,274 @@
+import { parseTtfCmap, layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
+
+const DB_NAME = 'subdesk-standalone';
+const STORE = 'state';
+const SCHEMA_VERSION = 1;
+
+const emptyState = () => ({
+  schemaVersion: SCHEMA_VERSION,
+  works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [],
+  currentWorkId: null, currentChapterId: null, currentNoteId: null,
+  nextId: 1,
+});
+
+let state = emptyState();
+const $ = (id) => document.getElementById(id);
+const now = () => new Date().toISOString();
+const uid = () => state.nextId++;
+const work = () => state.works.find((w) => w.id === state.currentWorkId) || null;
+const chapter = () => state.chapters.find((c) => c.id === state.currentChapterId) || null;
+const note = () => state.notes.find((n) => n.id === state.currentNoteId) || null;
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- IndexedDB ----------
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function loadState() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(STORE).objectStore(STORE).get('main');
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+let saveTimer = null;
+function save() {
+  $('saveState').textContent = '保存中…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const db = await openDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(state, 'main');
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+    $('saveState').textContent = '保存済み';
+  }, 300);
+}
+
+// ---------- helpers ----------
+export function countChars(text) {
+  return [...text.replace(/｜([^《]+)《[^》]*》/g, '$1')
+    .replace(/([一-鿿々]+)《[^》]*》/g, '$1')
+    .replace(/《《([^》]+)》》/g, '$1')].filter((c) => c !== '\n').length;
+}
+function download(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- render ----------
+function render() {
+  const ws = $('workSelect');
+  ws.innerHTML = state.works.map((w) => `<option value="${w.id}">${esc(w.title || '（無題）')}</option>`).join('');
+  if (work()) ws.value = String(work().id);
+  $('workTitle').value = work()?.title || '';
+  const chs = state.chapters.filter((c) => c.workId === state.currentWorkId)
+    .sort((a, b) => a.order - b.order);
+  const cs = $('chapterSelect');
+  cs.innerHTML = chs.map((c) => `<option value="${c.id}">${esc(c.title || '（無題の章）')}</option>`).join('');
+  if (chapter()) cs.value = String(chapter().id);
+  $('chapterTitle').value = chapter()?.title || '';
+  if (document.activeElement !== $('chapterBody')) $('chapterBody').value = chapter()?.body || '';
+  $('charCount').textContent = chapter() ? `${countChars(chapter().body)}字` : '';
+  $('chapterList').innerHTML = chs.map((c) =>
+    `<button class="item ${c.id === state.currentChapterId ? 'selected' : ''}" data-chapter="${c.id}"><span>${esc(c.title || '（無題の章）')}</span><small>${countChars(c.body)}字</small></button>`).join('') || '<p class="muted">章はまだありません</p>';
+  const cat = $('noteCategory').value;
+  const notes = state.notes.filter((n) => n.workId === state.currentWorkId && n.category === cat);
+  $('noteList').innerHTML = notes.map((n) =>
+    `<button class="item ${n.id === state.currentNoteId ? 'selected' : ''}" data-note="${n.id}"><span>${esc(n.title || '（無題）')}</span></button>`).join('') || '<p class="muted">メモはまだありません</p>';
+  if (document.activeElement !== $('noteTitle')) $('noteTitle').value = note()?.title || '';
+  if (document.activeElement !== $('noteBody')) $('noteBody').value = note()?.body || '';
+  const list = (items, key) => items.filter((i) => i.workId === state.currentWorkId)
+    .map((i) => `<div class="item"><span>${esc(i.text)}</span><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
+  $('timelineList').innerHTML = list(state.timeline, 'timeline');
+  $('relationList').innerHTML = list(state.relations, 'relations');
+  const total = state.chapters.reduce((a, c) => a + countChars(c.body), 0);
+  $('progressSummary').textContent = `累計 ${total}字 ／ 記録 ${state.progress.length}件`;
+  $('progressList').innerHTML = [...state.progress].reverse()
+    .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${p.date}</small></div>`).join('') || '<p class="muted">まだありません</p>';
+  document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); switchTab('editor'); });
+  document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
+  document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => {
+    const [key, id] = b.dataset.del.split(':');
+    state[key] = state[key].filter((i) => i.id !== Number(id)); save(); render();
+  });
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((s) => s.classList.toggle('active', s.id === `tab-${name}`));
+}
+
+// ---------- actions ----------
+function newWork(title = '新しい作品') {
+  const w = { id: uid(), title, memo: '', colophon: null, createdAt: now(), updatedAt: now() };
+  state.works.push(w); state.currentWorkId = w.id;
+  newChapter('第一章', false);
+  save(); render();
+}
+function newChapter(title = '新しい章', renderAfter = true) {
+  if (!work()) return;
+  const order = state.chapters.filter((c) => c.workId === work().id).length;
+  const c = { id: uid(), workId: work().id, title, body: '', synopsis: '', status: 'draft', memo: '', order, createdAt: now(), updatedAt: now() };
+  state.chapters.push(c); state.currentChapterId = c.id;
+  if (renderAfter) { save(); render(); }
+}
+
+async function deflateBytes(bytes) {
+  if (!('CompressionStream' in window)) return null;
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+let fontCache = null;
+async function loadFont() {
+  if (fontCache) return fontCache;
+  const res = await fetch('fonts/GenEiKoburiMin6-R.ttf');
+  const fontBytes = new Uint8Array(await res.arrayBuffer());
+  fontCache = { fontBytes, font: parseTtfCmap(fontBytes), fontStream: await deflateBytes(fontBytes) };
+  return fontCache;
+}
+
+function bind() {
+  document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+  document.querySelectorAll('.subtabs button').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.subtabs button').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.sub').forEach((s) => s.classList.toggle('active', s.id === `sub-${b.dataset.sub}`));
+  });
+  $('workSelect').onchange = (e) => {
+    state.currentWorkId = Number(e.target.value);
+    state.currentChapterId = state.chapters.find((c) => c.workId === state.currentWorkId)?.id ?? null;
+    state.currentNoteId = null; save(); render();
+  };
+  $('newWorkBtn').onclick = () => newWork();
+  $('deleteWorkBtn').onclick = () => {
+    if (!work() || !confirm(`作品「${work().title}」を削除しますか？`)) return;
+    const id = work().id;
+    state.works = state.works.filter((w) => w.id !== id);
+    state.chapters = state.chapters.filter((c) => c.workId !== id);
+    state.notes = state.notes.filter((n) => n.workId !== id);
+    state.timeline = state.timeline.filter((i) => i.workId !== id);
+    state.relations = state.relations.filter((i) => i.workId !== id);
+    state.currentWorkId = state.works[0]?.id ?? null;
+    state.currentChapterId = state.chapters.find((c) => c.workId === state.currentWorkId)?.id ?? null;
+    save(); render();
+  };
+  $('workTitle').onchange = (e) => { if (work()) { work().title = e.target.value; work().updatedAt = now(); save(); render(); } };
+  $('chapterSelect').onchange = (e) => { state.currentChapterId = Number(e.target.value); save(); render(); };
+  $('newChapterBtn').onclick = () => newChapter();
+  $('deleteChapterBtn').onclick = () => {
+    if (!chapter() || !confirm(`章「${chapter().title}」を削除しますか？`)) return;
+    state.chapters = state.chapters.filter((c) => c.id !== chapter().id);
+    state.currentChapterId = state.chapters.find((c) => c.workId === state.currentWorkId)?.id ?? null;
+    save(); render();
+  };
+  $('chapterTitle').oninput = (e) => { if (chapter()) { chapter().title = e.target.value; save(); } };
+  $('chapterTitle').onchange = () => render();
+  $('chapterBody').oninput = (e) => {
+    if (!chapter()) return;
+    chapter().body = e.target.value; chapter().updatedAt = now();
+    $('charCount').textContent = `${countChars(chapter().body)}字`; save();
+  };
+  const wrapSelection = (before, after) => {
+    const ta = $('chapterBody');
+    const { selectionStart: s, selectionEnd: e, value } = ta;
+    const sel = value.slice(s, e) || '文字';
+    ta.value = value.slice(0, s) + before + sel + after + value.slice(e);
+    ta.focus(); ta.dispatchEvent(new Event('input'));
+  };
+  $('rubyBtn').onclick = () => wrapSelection('｜', '《るび》');
+  $('boutenBtn').onclick = () => wrapSelection('《《', '》》');
+  $('noteCategory').onchange = () => { state.currentNoteId = null; render(); };
+  $('newNoteBtn').onclick = () => {
+    if (!work()) return;
+    const n = { id: uid(), workId: work().id, category: $('noteCategory').value, title: '新しいメモ', body: '', createdAt: now(), updatedAt: now() };
+    state.notes.push(n); state.currentNoteId = n.id; save(); render();
+  };
+  $('saveNoteBtn').onclick = () => {
+    if (!note()) { toast('先にメモを選んでください'); return; }
+    note().title = $('noteTitle').value; note().body = $('noteBody').value; note().updatedAt = now();
+    save(); render(); toast('メモを保存しました');
+  };
+  $('deleteNoteBtn').onclick = () => {
+    if (!note() || !confirm('このメモを削除しますか？')) return;
+    state.notes = state.notes.filter((n) => n.id !== note().id);
+    state.currentNoteId = null; save(); render();
+  };
+  const addItem = (key, inputId) => () => {
+    const text = $(inputId).value.trim();
+    if (!text || !work()) return;
+    state[key].push({ id: uid(), workId: work().id, text, createdAt: now() });
+    $(inputId).value = ''; save(); render();
+  };
+  $('addTimelineBtn').onclick = addItem('timeline', 'timelineText');
+  $('addRelationBtn').onclick = addItem('relations', 'relationText');
+  $('addProgressBtn').onclick = () => {
+    const text = $('progressText').value.trim();
+    if (!text) return;
+    state.progress.push({ id: uid(), date: new Date().toISOString().slice(0, 10), text, createdAt: now() });
+    $('progressText').value = ''; save(); render();
+  };
+  $('exportBtn').onclick = () => {
+    const data = { ...state, exportedAt: now() };
+    download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
+      new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    toast('全データを書き出しました');
+  };
+  $('importFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!Array.isArray(data.works) || !Array.isArray(data.chapters)) throw new Error('形式が違います');
+      if (!confirm('読み込むと現在のデータを置き換えます。よろしいですか？')) return;
+      state = { ...emptyState(), ...data };
+      save(); render(); toast('読み込みました');
+    } catch (err) { toast(`読み込めませんでした: ${err.message}`); }
+    e.target.value = '';
+  };
+  $('txtBtn').onclick = () => {
+    if (!chapter()) return;
+    download(`${work()?.title || '作品'}-${chapter().title || '章'}.txt`,
+      new Blob([`${chapter().title}\n\n${chapter().body}\n`], { type: 'text/plain;charset=utf-8' }));
+  };
+  $('pdfBtn').onclick = async () => {
+    if (!chapter()) return;
+    toast('PDFを生成しています…');
+    try {
+      const { fontBytes, font, fontStream } = await loadFont();
+      const pages = layoutVertical(chapter().body || '　', { charsPerColumn: 40, columnsPerPage: 15 });
+      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
+        chapterTitle: chapter().title || '', workTitle: work()?.title || '' });
+      download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`,
+        new Blob([pdf], { type: 'application/pdf' }));
+      toast('縦書きPDFを出力しました');
+    } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
+  };
+}
+
+async function init() {
+  bind();
+  const saved = await loadState().catch(() => null);
+  if (saved && Array.isArray(saved.works)) state = { ...emptyState(), ...saved };
+  if (!state.works.length) {
+    newWork('はじめの作品');
+    if (chapter()) chapter().body = '　ここに本文を書きます。｜黄昏《たそがれ》のルビや《《傍点》》も使えます。';
+    save();
+  }
+  render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+init();

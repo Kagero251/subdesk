@@ -1,0 +1,295 @@
+// Minimal vertical-PDF prototype for the standalone Subdesk.
+// Embeds the full TTF (no subsetting) as a Type0/CIDFontType2 font.
+const MM = 72 / 25.4;
+
+export function parseTtfCmap(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (o) => dv.getUint16(o);
+  const u32 = (o) => dv.getUint32(o);
+  const numTables = u16(4);
+  const tables = {};
+  for (let i = 0; i < numTables; i++) {
+    const o = 12 + i * 16;
+    const tag = String.fromCharCode(bytes[o], bytes[o+1], bytes[o+2], bytes[o+3]);
+    tables[tag] = { offset: u32(o + 8), length: u32(o + 12) };
+  }
+  const unitsPerEm = u16(tables.head.offset + 18);
+  const numGlyphs = u16(tables.maxp.offset + 4);
+  const numHmtx = u16(tables.hhea.offset + 34);
+  const advances = new Uint16Array(numGlyphs);
+  let last = 0;
+  for (let g = 0; g < numGlyphs; g++) {
+    if (g < numHmtx) last = u16(tables.hmtx.offset + g * 4);
+    advances[g] = last;
+  }
+  // cmap: prefer format 12, fall back to format 4
+  const cmapOff = tables.cmap.offset;
+  const nSub = u16(cmapOff + 2);
+  let sub = null, subFmt = 0;
+  for (let i = 0; i < nSub; i++) {
+    const off = cmapOff + u32(cmapOff + 4 + i * 8 + 4);
+    const fmt = u16(off);
+    if (fmt === 12) { sub = off; subFmt = 12; break; }
+    if (fmt === 4 && !sub) { sub = off; subFmt = 4; }
+  }
+  const map = new Map();
+  if (subFmt === 12) {
+    const nGroups = u32(sub + 12);
+    for (let i = 0; i < nGroups; i++) {
+      const o = sub + 16 + i * 12;
+      const start = u32(o), end = u32(o + 4), gid = u32(o + 8);
+      for (let c = start; c <= end; c++) map.set(c, gid + (c - start));
+    }
+  } else if (subFmt === 4) {
+    const segCount = u16(sub + 6) / 2;
+    const endOff = sub + 14;
+    const startOff = endOff + 2 * segCount + 2;
+    const deltaOff = startOff + 2 * segCount;
+    const rangeOff = deltaOff + 2 * segCount;
+    for (let s = 0; s < segCount; s++) {
+      const end = u16(endOff + s * 2), start = u16(startOff + s * 2);
+      const delta = dv.getInt16(deltaOff + s * 2);
+      const ro = u16(rangeOff + s * 2);
+      for (let c = start; c <= end && c !== 0xffff; c++) {
+        let gid;
+        if (ro === 0) gid = (c + delta) & 0xffff;
+        else {
+          const giOff = rangeOff + s * 2 + ro + (c - start) * 2;
+          gid = u16(giOff);
+          if (gid) gid = (gid + delta) & 0xffff;
+        }
+        if (gid) map.set(c, gid);
+      }
+    }
+  }
+  // glyph bounding boxes (for symbol placement)
+  const locaFmt = dv.getInt16(tables.head.offset + 50);
+  const loca = [];
+  for (let g = 0; g <= numGlyphs; g++) {
+    loca.push(locaFmt === 0 ? u16(tables.loca.offset + g * 2) * 2 : u32(tables.loca.offset + g * 4));
+  }
+  const bboxes = new Array(numGlyphs).fill(null);
+  for (let g = 0; g < numGlyphs; g++) {
+    if (loca[g] === loca[g + 1]) continue;
+    const o = tables.glyf.offset + loca[g];
+    bboxes[g] = { xMin: dv.getInt16(o + 2), yMin: dv.getInt16(o + 4), xMax: dv.getInt16(o + 6), yMax: dv.getInt16(o + 8) };
+  }
+  return { unitsPerEm, numGlyphs, advances, cmap: map, bboxes };
+}
+
+const NO_START = new Set([...'、。．，！？」』）〕］｝・：；ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ']);
+const ROTATE = new Set([...'「」『』（）〔〕［］｛｝ー─―…‥“”‘’']);
+const PUNCT = new Set([...'、。．，']);
+const SMALL = new Set([...'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ']);
+const UPRIGHT_SYMBOL = new Set([...'！？：；・']);
+const DOWN_SYMBOL = new Set([...'？！「（『']);
+
+export function parseMarkup(text) {
+  // Returns tokens: {ch} | {ruby:{base:[ch], ruby:[ch]}} | {bouten:[ch]}
+  const tokens = [];
+  let i = 0;
+  const chars = [...text];
+  while (i < chars.length) {
+    if (chars[i] === '《' && chars[i+1] === '《') {
+      const end = chars.indexOf('》', i + 2);
+      if (end > i && chars[end+1] === '》') {
+        tokens.push({ bouten: chars.slice(i + 2, end) });
+        i = end + 2; continue;
+      }
+    }
+    if (chars[i] === '｜') {
+      const open = chars.indexOf('《', i + 1);
+      const close = open >= 0 ? chars.indexOf('》', open + 1) : -1;
+      if (open > i && close > open) {
+        tokens.push({ ruby: { base: chars.slice(i + 1, open), ruby: chars.slice(open + 1, close) } });
+        i = close + 1; continue;
+      }
+    }
+    // bare kanji run + 《ruby》
+    if (/[一-鿿々]/.test(chars[i])) {
+      let j = i;
+      while (j < chars.length && /[一-鿿々]/.test(chars[j])) j++;
+      if (chars[j] === '《' && chars[j+1] !== '《') {
+        const close = chars.indexOf('》', j + 1);
+        if (close > j) {
+          tokens.push({ ruby: { base: chars.slice(i, j), ruby: chars.slice(j + 1, close) } });
+          i = close + 1; continue;
+        }
+      }
+    }
+    tokens.push({ ch: chars[i] });
+    i++;
+  }
+  return tokens;
+}
+
+function tokenCells(tok) {
+  if (tok.ch !== undefined) return [{ ch: tok.ch }];
+  if (tok.bouten) return tok.bouten.map((ch) => ({ ch, bouten: true }));
+  return tok.ruby.base.map((ch, idx) => ({
+    ch,
+    ruby: idx === 0 ? tok.ruby.ruby : null,
+    rubyBaseLen: tok.ruby.base.length,
+  }));
+}
+
+export function layoutVertical(text, opts) {
+  const { charsPerColumn = 40, columnsPerPage = 15 } = opts;
+  const pages = [];
+  let page = [], column = [];
+  const pushColumn = () => { if (column.length) { page.push(column); column = []; } if (page.length >= columnsPerPage) { pages.push(page); page = []; } };
+  const pushPage = () => { pushColumn(); if (page.length) { pages.push(page); page = []; } };
+  for (const para of text.split('\n')) {
+    if (para === '') { pushColumn(); column.push({ ch: null }); pushColumn(); continue; }
+    const cells = parseMarkup(para).flatMap(tokenCells);
+    let idx = 0;
+    while (idx < cells.length) {
+      const cell = cells[idx];
+      if (column.length >= charsPerColumn && !NO_START.has(cell.ch)) pushColumn();
+      column.push(cell);
+      idx++;
+    }
+    pushColumn();
+  }
+  pushPage();
+  return pages;
+}
+
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null }) {
+  const pageW = 111 * MM, pageH = 154 * MM;
+  const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
+  const bodySize = 9, advance = 9, pitch = 14;
+  const topY = pageH - 16.8 * MM;
+  const used = new Map(); // gid -> unicode
+  const gidOf = (ch) => {
+    const cp = ch.codePointAt(0);
+    const gid = font.cmap.get(cp) ?? 0;
+    if (!used.has(gid)) used.set(gid, cp);
+    return gid;
+  };
+  const hex = (gid) => gid.toString(16).padStart(4, '0').toUpperCase();
+  const glyphCmd = (ch, x, y, size, rotate = false) => {
+    const gid = gidOf(ch);
+    if (!rotate) return `BT /F1 ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
+    // rotate 90deg clockwise around the glyph bbox centre, landing it on (x, y)
+    const bb = font.bboxes[gid] || { xMin: 0, yMin: 0, xMax: font.unitsPerEm, yMax: font.unitsPerEm * 0.8 };
+    const sc = size / font.unitsPerEm;
+    const cx = (bb.xMin + bb.xMax) / 2, cy = (bb.yMin + bb.yMax) / 2;
+    const e = x - cy * sc, f = y + cx * sc;
+    return `BT /F1 ${size} Tf 0 -1 1 0 ${e.toFixed(2)} ${f.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
+  };
+  const contents = pages.map((page, pi) => {
+    const cmds = [];
+    const odd = pi % 2 === 0;
+    // header (fore-edge side) + folio
+    const head = odd ? chapterTitle : workTitle;
+    const headX = odd ? pageW - 10*MM : 10*MM;
+    [...head].forEach((ch, i) => cmds.push(glyphCmd(ch, headX - 3.5, topY - i * 7, 7)));
+    const folio = String(pi + 1);
+    [...folio].forEach((ch, i) => cmds.push(glyphCmd(ch, headX - 3.5, 12*MM - i * 7, 7)));
+    const startX = pageW - 16*MM - bodySize / 2;
+    page.forEach((column, ci) => {
+      const x = startX - ci * pitch;
+      column.forEach((cell, ri) => {
+        if (!cell.ch) return;
+        const yTop = topY - ri * advance;
+        let dx = -bodySize / 2, dy = -bodySize * 0.82;
+        if (PUNCT.has(cell.ch)) { dx += bodySize * 0.58; dy += bodySize * 0.53 + bodySize * 0.06; }
+        if (UPRIGHT_SYMBOL.has(cell.ch)) dy += bodySize * 0.06;
+        if (DOWN_SYMBOL.has(cell.ch)) dy -= bodySize * 0.08;
+        if (SMALL.has(cell.ch)) { dx += bodySize * 0.05; dy += bodySize * 0.17; }
+        const rotate = ROTATE.has(cell.ch) || /[A-Za-z0-9]/.test(cell.ch);
+        if (rotate) cmds.push(glyphCmd(cell.ch, x, yTop - advance / 2 + bodySize * (DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), bodySize, true));
+        else cmds.push(glyphCmd(cell.ch, x + dx, yTop + dy, bodySize));
+        if (cell.bouten) {
+          const ds = bodySize * 0.6, dsc = ds / font.unitsPerEm;
+          const dbg = font.bboxes[gidOf('・')] || { xMin: 418, yMin: 295, xMax: 606, yMax: 483 };
+          const dcx = (dbg.xMin + dbg.xMax) / 2 * dsc, dcy = (dbg.yMin + dbg.yMax) / 2 * dsc;
+          cmds.push(glyphCmd('・', x + bodySize * 0.77 - dcx, yTop - advance / 2 - dcy, ds));
+        }
+        if (cell.ruby) {
+          const rubySize = bodySize / 2, rubyAdvance = advance / 2;
+          const baseLen = cell.rubyBaseLen;
+          const rubyLen = cell.ruby.length;
+          const centerY = yTop - (baseLen * advance) / 2;
+          const startRubyY = centerY + (rubyLen * rubyAdvance) / 2;
+          cell.ruby.forEach((rch, rj) => {
+            let rdx = bodySize * 0.48, rdy = -rubySize * 0.82 + bodySize * 0.06;
+            if (SMALL.has(rch)) { rdx += rubySize * 0.05; rdy += rubySize * 0.17; }
+            cmds.push(glyphCmd(rch, x + rdx, startRubyY - rj * rubyAdvance + rdy, rubySize));
+          });
+        }
+      });
+    });
+    return cmds.join('\n');
+  });
+
+  // Assemble PDF
+  const enc = new TextEncoder();
+  const objects = []; // {body: Uint8Array}
+  const addObj = (body) => { objects.push(typeof body === 'string' ? enc.encode(body) : body); return objects.length; };
+  const fontFileId = 3, descriptorId = 4, cidFontId = 5, type0Id = 6, toUnicodeId = 7;
+  const pageIds = contents.map((_, i) => 8 + i * 2);
+  const contentIds = contents.map((_, i) => 9 + i * 2);
+  const pagesId = 2, catalogId = 1;
+  const wEntries = [...used.keys()].sort((a,b)=>a-b)
+    .map((g) => `${g} [${Math.round((font.advances[g] / font.unitsPerEm) * 1000)}]`).join(' ');
+  const toUni = ['/CIDInit /ProcSet findresource begin','12 dict begin','begincmap',
+    '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
+    '/CMapName /Adobe-Identity-UCS def','/CMapType 2 def',
+    '1 begincodespacerange','<0000> <FFFF>','endcodespacerange',
+    `${used.size} beginbfchar`,
+    ...[...used.entries()].sort((a,b)=>a[0]-b[0]).map(([g,cp]) => `<${hex(g)}> <${cp.toString(16).padStart(4,'0').toUpperCase()}>`),
+    'endbfchar','endcmap','CMapName currentdict /CMap defineresource pop','end','end'].join('\n');
+  const streamObj = (dict, data) => {
+    let filter = '';
+    if (deflate) { const c = deflate(data); if (c.length < data.length) { data = c; filter = ' /Filter /FlateDecode'; } }
+    const head = enc.encode(`<< ${dict}${filter} /Length ${data.length} >>\nstream\n`);
+    const tail = enc.encode('\nendstream');
+    const out = new Uint8Array(head.length + data.length + tail.length);
+    out.set(head); out.set(data, head.length); out.set(tail, head.length + data.length);
+    return out;
+  };
+  const bbox = [0, -200, 1000, 900];
+  const objs = new Map();
+  objs.set(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+  objs.set(pagesId, `<< /Type /Pages /Kids [${pageIds.map((id)=>`${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
+  if (fontStream) {
+    const head = enc.encode(`<< /Length1 ${fontBytes.length} /Filter /FlateDecode /Length ${fontStream.length} >>\nstream\n`);
+    const tail = enc.encode('\nendstream');
+    const out = new Uint8Array(head.length + fontStream.length + tail.length);
+    out.set(head); out.set(fontStream, head.length); out.set(tail, head.length + fontStream.length);
+    objs.set(fontFileId, out);
+  } else objs.set(fontFileId, streamObj(`/Length1 ${fontBytes.length}`, fontBytes));
+  objs.set(descriptorId, `<< /Type /FontDescriptor /FontName /GenEiKoburiMin6-R /Flags 4 /FontBBox [${bbox.join(' ')}] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /FontFile2 ${fontFileId} 0 R >>`);
+  objs.set(cidFontId, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /GenEiKoburiMin6-R /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /DW 1000 /W [${wEntries}] /CIDToGIDMap /Identity >>`);
+  objs.set(type0Id, `<< /Type /Font /Subtype /Type0 /BaseFont /GenEiKoburiMin6-R /Encoding /Identity-H /DescendantFonts [${cidFontId} 0 R] /ToUnicode ${toUnicodeId} 0 R >>`);
+  objs.set(toUnicodeId, streamObj('', enc.encode(toUni)));
+  contents.forEach((content, i) => {
+    objs.set(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /TrimBox [${trim.map((v)=>v.toFixed(2)).join(' ')}] /BleedBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 ${type0Id} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`);
+    objs.set(contentIds[i], streamObj('', enc.encode(content)));
+  });
+  const maxId = Math.max(...objs.keys());
+  const chunks = [enc.encode('%PDF-1.7\n%\xE2\xE3\xCF\xD3\n')];
+  let offset = chunks[0].length;
+  const offsets = new Array(maxId + 1).fill(0);
+  for (let id = 1; id <= maxId; id++) {
+    const body = objs.get(id);
+    const data = typeof body === 'string' ? enc.encode(body) : body;
+    offsets[id] = offset;
+    const head = enc.encode(`${id} 0 obj\n`);
+    const tail = enc.encode('\nendobj\n');
+    chunks.push(head, data, tail);
+    offset += head.length + data.length + tail.length;
+  }
+  const xrefPos = offset;
+  let xref = `xref\n0 ${maxId + 1}\n0000000000 65535 f \n`;
+  for (let id = 1; id <= maxId; id++) xref += `${String(offsets[id]).padStart(10,'0')} 00000 n \n`;
+  xref += `trailer\n<< /Size ${maxId + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  chunks.push(enc.encode(xref));
+  const total = chunks.reduce((a,c)=>a+c.length,0);
+  const out = new Uint8Array(total);
+  let p = 0;
+  for (const c of chunks) { out.set(c, p); p += c.length; }
+  return out;
+}
