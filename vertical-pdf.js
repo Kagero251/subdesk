@@ -275,12 +275,12 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         };
         let scale = 1;
         let rows = layout(scale);
-        const available = 46 * MM - 6 - 13 * MM;
+        const available = 54 * MM - 6 - 13 * MM;
         while (rows.reduce((a, r) => a + r.gap, 0) > available && scale > 0.45) {
           scale -= 0.05;
           rows = layout(scale);
         }
-        let y = 46 * MM;
+        let y = 54 * MM;
         const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         rule(y + 8); y -= 6;
         for (const row of rows) {

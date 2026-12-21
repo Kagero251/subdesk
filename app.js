@@ -402,7 +402,11 @@ function bind() {
       const contactRows = (colo.contactRows || []).filter((r) => r.value);
       if (contactRows.length) for (const row of contactRows) lines.push({ text: `${row.label}　${row.value}` });
       else if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
-      for (const n of colo.notices || []) if (n) lines.push({ text: n, size: 7.5 });
+      const presetNotices = {
+        'no-repost': '本誌の無断転載・複製・アップロードを禁じます。',
+        'unofficial': '本誌は個人が制作した非公式の二次創作です。原作者・出版社・公式とは一切関係ありません。',
+      };
+      for (const n of colo.notices || []) if (n) lines.push({ text: presetNotices[n] || n, size: 7.5 });
       if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 7.5 });
       const perTocPage = 16;
       const tocCount = Math.max(1, Math.ceil(chs.length / perTocPage));
