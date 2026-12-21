@@ -31,6 +31,7 @@ export function validateState(data) {
   for (const t of st.timeline) if (t.workId != null && !workIds.has(t.workId)) throw new Error('年表の作品参照が不正です');
   for (const r of st.relations) if (r.workId != null && !workIds.has(r.workId)) throw new Error('関係図の作品参照が不正です');
   for (const pr of st.progress) {
+    if (pr.workId != null && !workIds.has(pr.workId)) throw new Error('進捗の作品参照が不正です');
     if (pr.date !== undefined && (typeof pr.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pr.date))) throw new Error('進捗の日付が不正です');
   }
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');

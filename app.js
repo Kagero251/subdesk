@@ -176,12 +176,14 @@ function render() {
     : (i.fromName ? `${i.fromName} → ${i.toName}${i.label ? '（' + i.label + '）' : ''}` : ''));
   const list = (items, key) => items.filter((i) => state.currentWorkId === 0 ? i.workId == null : i.workId === state.currentWorkId)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((i) => `<div class="item"><span>${esc(itemText(i))}</span><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
+    .map((i) => `<div class="item"><span>${esc(itemText(i))}</span><button data-edit="${key}:${i.id}">編集</button><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
   $('timelineList').innerHTML = list(state.timeline, 'timeline');
   $('relationList').innerHTML = list(state.relations, 'relations');
-  const total = state.chapters.reduce((a, c) => a + (c._chars ??= countChars(c.body)), 0);
-  $('progressSummary').textContent = `累計 ${total}字 ／ 記録 ${state.progress.length}件`;
-  $('progressList').innerHTML = [...state.progress].reverse()
+  const workProgress = state.progress.filter((pr) => state.currentWorkId === 0 ? pr.workId == null : pr.workId === state.currentWorkId);
+  const total = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
+    .reduce((a, c) => a + (c._chars ??= countChars(c.body)), 0);
+  $('progressSummary').textContent = `この作品の累計 ${total}字 ／ 記録 ${workProgress.length}件`;
+  $('progressList').innerHTML = [...workProgress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); });
   document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
@@ -194,6 +196,18 @@ function render() {
     if (i < 0 || j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
     list.forEach((c, k) => { c.order = k * 10; });
+    save(); render();
+  });
+  document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
+    const [key, id] = b.dataset.edit.split(':');
+    const item = state[key].find((i) => i.id === Number(id));
+    if (!item) return;
+    const next = prompt('編集', itemText(item));
+    if (next === null || !next.trim()) return;
+    item.text = next.trim();
+    delete item.era; delete item.title; delete item.detail;
+    delete item.fromName; delete item.toName; delete item.label;
+    item.updatedAt = now();
     save(); render();
   });
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => {
@@ -321,7 +335,7 @@ function bind() {
   $('addProgressBtn').onclick = () => {
     const text = $('progressText').value.trim();
     if (!text) return;
-    state.progress.push({ id: uid(), date: new Date().toISOString().slice(0, 10), text, createdAt: now() });
+    state.progress.push({ id: uid(), workId: state.currentWorkId === 0 ? null : work()?.id ?? null, date: new Date().toISOString().slice(0, 10), text, createdAt: now() });
     $('progressText').value = ''; save(); render();
   };
   $('chapterSynopsis').oninput = (e) => { if (chapter()) { chapter().synopsis = e.target.value; save(); } };
