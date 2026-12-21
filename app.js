@@ -389,7 +389,7 @@ function bind() {
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
       const bodyPages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
-      const lines = [{ text: work()?.title || '', size: 16, gap: 13 }];
+      const lines = [{ text: work()?.title || '', size: 16, gap: 10 }];
       if (colo.subtitle) lines.push({ text: colo.subtitle, size: 12.5, gap: 19 });
       lines.push({ text: '' });
       for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
