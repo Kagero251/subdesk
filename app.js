@@ -104,8 +104,11 @@ function validateState(data) {
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
   if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
+  if (st.nextId !== undefined && !Number.isSafeInteger(st.nextId)) throw new Error('nextId が不正です');
   const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
-  const nextId = (typeof st.nextId === 'number' && st.nextId > maxId) ? st.nextId : maxId + 1;
+  // IDs may overlap across collections in migrated data; uid() uses one shared
+  // counter, so keeping nextId above every existing ID prevents new collisions.
+  const nextId = (Number.isSafeInteger(st.nextId) && st.nextId > maxId) ? st.nextId : maxId + 1;
   return { ...emptyState(), ...st, schemaVersion: SCHEMA_VERSION, nextId };
 }
 
@@ -380,9 +383,22 @@ function bind() {
     try {
       const data = JSON.parse(await file.text());
       const validated = validateState(data);
-      if (!confirm('読み込むと現在のデータを置き換えます。よろしいですか？')) return;
+      if (!confirm(dbBlocked
+        ? '保存データを読み込めない状態です。このバックアップで復元しますか？　保存に成功するまで復元完了にはなりません。'
+        : '読み込むと現在のデータを置き換えます。よろしいですか？')) return;
       state = validated;
-      save(); render(); toast('読み込みました');
+      try {
+        await writeState();
+      } catch (err) {
+        dbBlocked = true;
+        $('saveState').textContent = '復元できませんでした';
+        render();
+        toast(`読み込んだデータを保存できませんでした: ${err.message}。まだ復元できていません。JSON書き出しで退避してください`);
+        return;
+      }
+      dbBlocked = false;
+      $('saveState').textContent = '保存済み';
+      render(); toast('読み込みました');
     } catch (err) { toast(`読み込めませんでした: ${err.message}`); }
     e.target.value = '';
   };

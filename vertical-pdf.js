@@ -359,9 +359,18 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
     '/CMapName /Adobe-Identity-UCS def','/CMapType 2 def',
     '1 begincodespacerange','<0000> <FFFF>','endcodespacerange',
-    `${used.size} beginbfchar`,
-    ...[...used.entries()].sort((a,b)=>a[0]-b[0]).map(([g,cp]) => `<${hex(g)}> <${cp.toString(16).padStart(4,'0').toUpperCase()}>`),
-    'endbfchar','endcmap','CMapName currentdict /CMap defineresource pop','end','end'].join('\n');
+    ...(() => {
+      const entries = [...used.entries()].sort((a,b)=>a[0]-b[0]);
+      const blocks = [];
+      for (let i = 0; i < entries.length; i += 100) {
+        const chunk = entries.slice(i, i + 100);
+        blocks.push(`${chunk.length} beginbfchar`,
+          ...chunk.map(([g,cp]) => `<${hex(g)}> <${cp.toString(16).padStart(4,'0').toUpperCase()}>`),
+          'endbfchar');
+      }
+      return blocks;
+    })(),
+    'endcmap','CMapName currentdict /CMap defineresource pop','end','end'].join('\n');
   const streamObj = (dict, data) => {
     let filter = '';
     if (deflate) { const c = deflate(data); if (c.length < data.length) { data = c; filter = ' /Filter /FlateDecode'; } }
