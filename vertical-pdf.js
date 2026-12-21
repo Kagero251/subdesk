@@ -234,7 +234,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
               const centerY = startY - ri * fa - (cell.rubyBaseLen * fa) / 2;
               const rubyStartY = centerY + (cell.ruby.length * ra) / 2;
               cell.ruby.forEach((rch, rj) => {
-                cmds.push(glyphCmd(rch, colX + fs * 0.48, rubyStartY - rj * ra - rs * 0.82 + fs * 0.06, rs));
+                cmds.push(glyphCmd(rch, colX + fs * 0.48, rubyStartY - rj * ra - rs * 0.82 - fs * 0.02, rs));
               });
             }
           });
