@@ -136,9 +136,16 @@ async function deflateBytes(bytes) {
 let fontCache = null;
 async function loadFont() {
   if (fontCache) return fontCache;
-  let res = await fetch('fonts/GenEiKoburiMin6-R.ttf');
-    if (!res.ok) res = await fetch('GenEiKoburiMin6-R.ttf');
-  const fontBytes = new Uint8Array(await res.arrayBuffer());
+  let fontBytes = null;
+  for (const path of ['GenEiKoburiMin6-R.ttf', 'fonts/GenEiKoburiMin6-R.ttf']) {
+    try {
+      const res = await fetch(path, { cache: 'no-cache' });
+      if (!res.ok) continue;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length > 1000000) { fontBytes = buf; break; }
+    } catch {}
+  }
+  if (!fontBytes) throw new Error('フォントを読み込めませんでした');
   fontCache = { fontBytes, font: parseTtfCmap(fontBytes), fontStream: await deflateBytes(fontBytes) };
   return fontCache;
 }
