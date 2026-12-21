@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=61">
 </head>
 <body>
 <header>
@@ -109,8 +109,8 @@
       <div id="characterList" class="list"></div>
       <div id="relationDetail"></div>
       <p class="muted">相関を追加</p>
-      <input id="relationFrom" type="text" placeholder="キャラクター1">
-      <input id="relationTo" type="text" placeholder="キャラクター2">
+      <select id="relationFrom" aria-label="キャラクター1"></select>
+      <select id="relationTo" aria-label="キャラクター2"></select>
       <input id="relationLabel" type="text" placeholder="関係性">
       <div class="row"><button id="addRelationBtn" type="button">追加</button></div>
     </div>
@@ -139,6 +139,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=60"></script>
+<script type="module" src="app.js?v=61"></script>
 </body>
 </html>
