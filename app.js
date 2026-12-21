@@ -389,8 +389,8 @@ function bind() {
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
       const bodyPages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
-      const lines = [{ text: work()?.title || '', size: 13, gap: 18 }];
-      if (colo.subtitle) lines.push({ text: colo.subtitle, size: 9.5, gap: 16 });
+      const lines = [{ text: work()?.title || '', size: 15, gap: 20 }];
+      if (colo.subtitle) lines.push({ text: colo.subtitle, size: 10.5, gap: 17 });
       lines.push({ text: '' });
       for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
       const publishRows = (colo.publishRows || []).filter((r) => r.value);
