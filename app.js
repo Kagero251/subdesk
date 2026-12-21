@@ -119,7 +119,7 @@ function download(name, blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -408,6 +408,7 @@ function bind() {
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '' });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('作品全体の縦書きPDFを出力しました');
+      fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
   $('pdfBtn').onclick = async () => {
@@ -421,6 +422,7 @@ function bind() {
       download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`,
         new Blob([pdf], { type: 'application/pdf' }));
       toast('縦書きPDFを出力しました');
+      fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
 }
