@@ -184,7 +184,21 @@ function render() {
     `<button class="item ${i.id === state.currentTimelineId ? 'selected' : ''}" data-timeline="${i.id}"><span>${esc(i.title || i.text || '（無題）')}</span></button>`).join('') || '<p class="muted">年表はまだありません</p>';
   if (document.activeElement !== $('timelineTitle')) $('timelineTitle').value = timelineItem() ? (timelineItem().title || timelineItem().text || '') : '';
   if (document.activeElement !== $('timelineBody')) $('timelineBody').value = timelineItem() ? (timelineItem().body || timelineItem().detail || (timelineItem().era ? `時代：${timelineItem().era}` : '')) : '';
-  $('relationList').innerHTML = list(state.relations, 'relations');
+  const workRelations = state.relations.filter((i) => state.currentWorkId === 0 ? i.workId == null : i.workId === state.currentWorkId);
+  const characterNames = [...new Set([
+    ...state.notes.filter((n) => (state.currentWorkId === 0 ? n.workId == null : n.workId === state.currentWorkId) && n.category === 'character').map((n) => n.title).filter(Boolean),
+    ...workRelations.flatMap((r) => [r.fromName, r.toName]).filter(Boolean),
+  ])];
+  if (!characterNames.includes(state.currentCharacter)) state.currentCharacter = characterNames[0] || null;
+  $('characterList').innerHTML = characterNames.map((name) =>
+    `<button class="item ${name === state.currentCharacter ? 'selected' : ''}" data-character="${esc(name)}"><span>${esc(name)}</span></button>`).join('') || '<p class="muted">キャラクターはまだありません</p>';
+  const related = workRelations.filter((r) => r.fromName === state.currentCharacter || r.toName === state.currentCharacter);
+  $('relationDetail').innerHTML = state.currentCharacter
+    ? `<p class="muted">${esc(state.currentCharacter)}の相関</p>` + (related.map((r) => {
+        const other = r.fromName === state.currentCharacter ? r.toName : r.fromName;
+        return `<div class="item"><span>${esc(other || '')}</span><span>${esc(r.label || r.text || '')}</span><button data-del="relations:${r.id}">削除</button></div>`;
+      }).join('') || '<p class="muted">関わりのあるキャラクターはまだありません</p>')
+    : '';
   const workProgress = state.progress.filter((pr) => state.currentWorkId === 0 ? pr.workId == null : pr.workId === state.currentWorkId);
   const total = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
     .reduce((a, c) => a + (c._chars ??= countChars(c.body)), 0);
@@ -193,6 +207,7 @@ function render() {
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); });
   document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
+  document.querySelectorAll('[data-character]').forEach((b) => b.onclick = () => { state.currentCharacter = b.dataset.character; save(); render(); });
   document.querySelectorAll('[data-timeline]').forEach((b) => b.onclick = () => { state.currentTimelineId = Number(b.dataset.timeline); save(); render(); });
   document.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
     const [id, dir] = b.dataset.move.split(':');
@@ -354,7 +369,16 @@ function bind() {
     state.timeline = state.timeline.filter((t) => t.id !== timelineItem().id);
     state.currentTimelineId = null; save(); render();
   };
-  $('addRelationBtn').onclick = addItem('relations', 'relationText');
+  $('addRelationBtn').onclick = () => {
+    const fromName = $('relationFrom').value.trim();
+    const toName = $('relationTo').value.trim();
+    const label = $('relationLabel').value.trim();
+    if (!fromName || !toName) { toast('キャラクターを2人入れてください'); return; }
+    state.relations.push({ id: uid(), workId: state.currentWorkId === 0 ? null : work()?.id ?? null, fromName, toName, label, createdAt: now(), updatedAt: now() });
+    state.currentCharacter = fromName;
+    $('relationFrom').value = ''; $('relationTo').value = ''; $('relationLabel').value = '';
+    save(); render();
+  };
   $('addProgressBtn').onclick = () => {
     const text = $('progressText').value.trim();
     if (!text) return;

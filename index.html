@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=55">
+<link rel="stylesheet" href="style.css?v=56">
 </head>
 <body>
 <header>
@@ -78,7 +78,7 @@
     <nav class="subtabs">
       <button data-sub="notes" class="active" type="button">メモ</button>
       <button data-sub="timeline" type="button">年表</button>
-      <button data-sub="relations" type="button">関係図</button>
+      <button data-sub="relations" type="button">相関</button>
       <button data-sub="chapters" type="button">章</button>
       <button data-sub="progress" type="button">進捗</button>
     </nav>
@@ -106,8 +106,13 @@
       <div class="row"><button id="saveTimelineBtn" type="button">年表を保存</button><button id="deleteTimelineBtn" type="button">削除</button></div>
     </div>
     <div id="sub-relations" class="sub">
-      <div class="row"><input id="relationText" type="text" placeholder="誰と誰が、どう関わっているか"><button id="addRelationBtn" type="button">追加</button></div>
-      <div id="relationList" class="list"></div>
+      <div id="characterList" class="list"></div>
+      <div id="relationDetail"></div>
+      <p class="muted">相関を追加</p>
+      <input id="relationFrom" type="text" placeholder="キャラクター1">
+      <input id="relationTo" type="text" placeholder="キャラクター2">
+      <input id="relationLabel" type="text" placeholder="関係性">
+      <div class="row"><button id="addRelationBtn" type="button">追加</button></div>
     </div>
     <div id="sub-chapters" class="sub">
       <div id="chapterList" class="list"></div>
@@ -134,6 +139,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=55"></script>
+<script type="module" src="app.js?v=56"></script>
 </body>
 </html>
