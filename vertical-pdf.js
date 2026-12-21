@@ -320,7 +320,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         if (DOWN_SYMBOL.has(cell.ch)) dy -= bodySize * 0.08;
         if (SMALL.has(cell.ch)) { dx += bodySize * 0.05; dy += bodySize * 0.17; }
         const rotate = ROTATE.has(cell.ch) || /[A-Za-z0-9]/.test(cell.ch);
-        if (rotate) cmds.push(glyphCmd(cell.ch, x, yTop - advance / 2 + bodySize * (DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), bodySize, true));
+        if (rotate) cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? bodySize * 0.08 : 0), yTop - advance / 2 + bodySize * (cell.ch === '「' ? -0.10 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), bodySize, true));
         else cmds.push(glyphCmd(cell.ch, x + dx, yTop + dy, bodySize));
         if (cell.bouten) {
           const ds = bodySize * 0.6, dsc = ds / font.unitsPerEm;
