@@ -311,6 +311,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
           scale -= 0.05;
           rows = layout(scale);
         }
+        if (totalHeight() > maxAvailable) throw new Error('奥付けの項目が多すぎて1ページに収まりません。項目や自由文を減らしてください');
         let y = Math.min(pageH - 30 * MM, Math.max(54 * MM, 13 * MM + totalHeight() + 6));
         const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         rule(y + 12); y -= 6;
@@ -410,7 +411,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
       for (let i = 0; i < entries.length; i += 100) {
         const chunk = entries.slice(i, i + 100);
         blocks.push(`${chunk.length} beginbfchar`,
-          ...chunk.map(([g,cp]) => `<${hex(g)}> <${cp.toString(16).padStart(4,'0').toUpperCase()}>`),
+          ...chunk.map(([g,cp]) => `<${hex(g)}> <${Array.from({length: String.fromCodePoint(cp).length}, (_,i) => String.fromCodePoint(cp).charCodeAt(i).toString(16).padStart(4,'0')).join('').toUpperCase()}>`),
           'endbfchar');
       }
       return blocks;

@@ -78,9 +78,14 @@ function scheduleSync() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => uploadSync(false), 3000);
 }
-const localHasData = () => state.works.length > 1 || state.chapters.some((c) => (c.body || '').trim()) || state.notes.length > 0;
+const localHasData = () => state.works.length > 1
+  || state.chapters.some((c) => (c.body || '').trim() || c.synopsis || c.memo)
+  || state.notes.length > 0 || state.timeline.length > 0
+  || state.relations.length > 0 || state.progress.length > 0
+  || state.works.some((w) => w.memo || (w.colophon && Object.keys(w.colophon).length));
 async function downloadSyncIfNewer() {
   if (!syncConnected() || dbBlocked) return 'skipped';
+  clearTimeout(syncTimer); syncTimer = null;
   try {
     const remote = await syncDownload();
     if (!remote) { syncReady = true; await uploadSync(false); return 'uploaded'; }
@@ -91,6 +96,7 @@ async function downloadSyncIfNewer() {
       const firstSync = !lastSync;
       if ((firstSync && localHasData()) || localChanged > lastSync) {
         if (!confirm('Dropbox側とこの端末の両方にデータがあります。Dropbox側を取り込んでこの端末を上書きしますか？（キャンセルすると、どちらも上書きせず、自動同期も止めたままにします）')) {
+          syncReady = false;
           return 'cancelled';
         }
       }
@@ -107,7 +113,7 @@ async function downloadSyncIfNewer() {
     if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
     syncReady = true;
     return 'no-conflict';
-  } catch (err) { toast(err.message); return 'error'; }
+  } catch (err) { syncReady = false; toast(err.message); return 'error'; }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', () => flushSave());
@@ -477,7 +483,18 @@ function bind() {
       const bodyPages = chs.flatMap((c) => layoutBody(c.body || '　', c.title || '')
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
       const lines = colophonLines(work());
-      const tocLineCount = (c) => Math.max(1, Math.ceil([...(c.title || '（無題の章）')].length / 24));
+      const tocWidth = Math.min((pageSize() === 'B6' ? 134 : 111) * 2.83465 - 38 * 2.83465, 74 * 2.83465);
+      const tocTextWidth = (t, size) => [...t].reduce((a, ch) => a + (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size, 0);
+      const tocLineCount = (c) => {
+        const title = c.title || '（無題の章）';
+        const maxWidth = tocWidth - tocTextWidth('999', 10) - 14;
+        let lines = 1, cur = '';
+        for (const ch of title) {
+          if (cur && tocTextWidth(cur + ch, 10) > maxWidth) { lines++; cur = ch; }
+          else cur += ch;
+        }
+        return lines;
+      };
       const tocGroups = [[]];
       for (const c of chs) {
         const cur = tocGroups[tocGroups.length - 1];
