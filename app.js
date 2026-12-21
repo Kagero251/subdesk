@@ -48,7 +48,7 @@ async function writeState() {
   const db = await openDb();
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(state, 'main');
+    tx.objectStore(STORE).put(JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)), 'main');
     tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error('保存が中断されました'));
   });
@@ -70,7 +70,7 @@ function save() {
   if (dbBlocked) { $('saveState').textContent = '保存できません'; return; }
   $('saveState').textContent = '未保存…';
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushSave, 300);
+  saveTimer = setTimeout(flushSave, 1000);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', () => flushSave());
@@ -183,7 +183,7 @@ function render() {
     .map((i) => `<div class="item"><span>${esc(itemText(i))}</span><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
   $('timelineList').innerHTML = list(state.timeline, 'timeline');
   $('relationList').innerHTML = list(state.relations, 'relations');
-  const total = state.chapters.reduce((a, c) => a + countChars(c.body), 0);
+  const total = state.chapters.reduce((a, c) => a + (c._chars ??= countChars(c.body)), 0);
   $('progressSummary').textContent = `累計 ${total}字 ／ 記録 ${state.progress.length}件`;
   $('progressList').innerHTML = [...state.progress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
@@ -286,7 +286,7 @@ function bind() {
   $('chapterTitle').onchange = () => render();
   $('chapterBody').oninput = (e) => {
     if (!chapter()) return;
-    chapter().body = e.target.value; chapter().updatedAt = now();
+    chapter().body = e.target.value; chapter().updatedAt = now(); chapter()._chars = countChars(chapter().body);
     $('charCount').textContent = `${countChars(chapter().body)}字`; save();
   };
   const wrapSelection = (before, after) => {
@@ -347,7 +347,7 @@ function bind() {
   $('addContactBtn').onclick = addColoRow('contactRows', { label: '', value: '' });
   $('addNoticeBtn').onclick = addColoRow('notices', '');
   $('exportBtn').onclick = () => {
-    const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state };
+    const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
       new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     toast('全データを書き出しました');
