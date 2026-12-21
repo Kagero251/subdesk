@@ -147,6 +147,7 @@ function render() {
   const colo = work()?.colophon || {};
   if (document.activeElement !== $('colophonSubtitle')) $('colophonSubtitle').value = colo.subtitle || '';
   if (document.activeElement !== $('noticePageText')) $('noticePageText').value = colo.noticePageText || '';
+  if (document.activeElement !== $('freeNotice')) $('freeNotice').value = colo.freeNotice || '';
   const editingColo = ['issueRows','publishRows','contactRows','noticeRows'].some((id) => $(id).contains(document.activeElement));
   if (!editingColo) {
     const rowHtml = (key, rows, fields) => rows.map((r, i) =>
@@ -154,7 +155,19 @@ function render() {
     $('issueRows').innerHTML = rowHtml('issues', colo.issues || [], [['date','日付'],['note','版・備考']]);
     $('publishRows').innerHTML = rowHtml('publishRows', colo.publishRows || [], [['label','項目'],['value','内容']]);
     $('contactRows').innerHTML = rowHtml('contactRows', colo.contactRows || [], [['label','項目'],['value','内容']]);
-    $('noticeRows').innerHTML = rowHtml('notices', colo.notices || [], [['text','注意書き']]);
+    $('noticeRows').innerHTML = NOTICE_PRESETS.map(([id, text]) =>
+      `<label style="display:block;margin:6px 0"><input type="checkbox" data-notice-preset="${id}" ${(colo.notices || []).includes(id) ? 'checked' : ''}> ${esc(text)}</label>`).join('')
+      + `<label style="display:block;margin:10px 0 2px"><input type="checkbox" id="adultNotice" ${colo.adult ? 'checked' : ''}> 成人向けの本（オンにすると、次の2文がまとめて入ります）</label>`
+      + ADULT_NOTICES.map((t) => `<p class="muted" style="margin:2px 0 2px 24px">${esc(t)}</p>`).join('');
+    document.querySelectorAll('[data-notice-preset]').forEach((cb) => cb.onchange = () => {
+      if (!work()) return;
+      work().colophon = work().colophon || {};
+      const set = new Set(work().colophon.notices || []);
+      if (cb.checked) set.add(cb.dataset.noticePreset); else set.delete(cb.dataset.noticePreset);
+      work().colophon.notices = NOTICE_PRESETS.map(([id]) => id).filter((id) => set.has(id));
+      save();
+    });
+    $('adultNotice').onchange = (e) => { if (!work()) return; work().colophon = work().colophon || {}; work().colophon.adult = e.target.checked; save(); };
     document.querySelectorAll('[data-colo]').forEach((input) => input.oninput = () => {
       if (!work()) return;
       work().colophon = work().colophon || {};
@@ -335,6 +348,7 @@ function bind() {
   const coloField = (id, apply) => { $(id).oninput = (e) => { if (!work()) return; work().colophon = work().colophon || {}; apply(e.target.value); save(); }; };
   coloField('colophonSubtitle', (v) => { work().colophon.subtitle = v; });
   coloField('noticePageText', (v) => { work().colophon.noticePageText = v; });
+  coloField('freeNotice', (v) => { work().colophon.freeNotice = v; });
   const addColoRow = (key, row) => () => {
     if (!work()) return;
     work().colophon = work().colophon || {};
@@ -345,7 +359,6 @@ function bind() {
   $('addIssueBtn').onclick = addColoRow('issues', { date: '', note: '' });
   $('addPublishBtn').onclick = addColoRow('publishRows', { label: '', value: '' });
   $('addContactBtn').onclick = addColoRow('contactRows', { label: '', value: '' });
-  $('addNoticeBtn').onclick = addColoRow('notices', '');
   $('exportBtn').onclick = () => {
     const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
@@ -402,12 +415,10 @@ function bind() {
       const contactRows = (colo.contactRows || []).filter((r) => r.value);
       if (contactRows.length) for (const row of contactRows) lines.push({ text: `${row.label}　${row.value}` });
       else if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
-      const presetNotices = {
-        'no-repost': '本誌の無断転載・複製・アップロードを禁じます。',
-        'unofficial': '本誌は個人が制作した非公式の二次創作です。原作者・出版社・公式とは一切関係ありません。',
-      };
-      for (const n of colo.notices || []) if (n) lines.push({ text: presetNotices[n] || n, size: 9.5 });
-      if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 9.5 });
+      for (const [id, text] of NOTICE_PRESETS) if ((colo.notices || []).includes(id)) lines.push({ text, size: 9.5 });
+      for (const n of colo.notices || []) if (n && !NOTICE_PRESETS.some(([id]) => id === n)) lines.push({ text: n, size: 9.5 });
+      if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 9.5 });
+      for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 9.5 });
       const perTocPage = 16;
       const tocCount = Math.max(1, Math.ceil(chs.length / perTocPage));
       let cursor = front.length + tocCount;
