@@ -1,4 +1,5 @@
-import { parseTtfCmap, layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
+import { download, loadFont, releaseFont } from './export.js';
 import { SCHEMA_VERSION, emptyState, validateState } from './state.js';
 import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js';
 import { loadState, writeState } from './storage.js';
@@ -98,12 +99,6 @@ export function countChars(text) {
     .replace(/([一-鿿々]+)[《<][^》>]*[》>]/g, '$1')
     .replace(/《《([^》]+)》》/g, '$1')
     .replace(/<<([^>]+)>>/g, '$1')].filter((c) => c !== '\n').length;
-}
-function download(name, blob) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -267,27 +262,6 @@ function newChapter(title = '新しい章', renderAfter = true) {
   if (renderAfter) { save(); render(); }
 }
 
-async function deflateBytes(bytes) {
-  if (!('CompressionStream' in window)) return null;
-  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-let fontCache = null;
-async function loadFont() {
-  if (fontCache) return fontCache;
-  let fontBytes = null;
-  for (const path of ['GenEiKoburiMin6-R.ttf', 'fonts/GenEiKoburiMin6-R.ttf']) {
-    try {
-      const res = await fetch(path, { cache: 'no-cache' });
-      if (!res.ok) continue;
-      const buf = new Uint8Array(await res.arrayBuffer());
-      if (buf.length > 1000000) { fontBytes = buf; break; }
-    } catch {}
-  }
-  if (!fontBytes) throw new Error('フォントを読み込めませんでした');
-  fontCache = { fontBytes, font: parseTtfCmap(fontBytes), fontStream: await deflateBytes(fontBytes) };
-  return fontCache;
-}
 
 function bind() {
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
@@ -521,7 +495,7 @@ function bind() {
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', pageSize: pageSize() });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('作品全体の縦書きPDFを出力しました');
-      fontCache = null;
+      releaseFont();
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
   $('pdfBtn').onclick = async () => {
@@ -534,7 +508,7 @@ function bind() {
         chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
       download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('縦書きPDFを出力しました');
-      fontCache = null;
+      releaseFont();
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
 }

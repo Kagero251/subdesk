@@ -29,6 +29,7 @@ Museに依存しないサブデスク。ブラウザで動くPWA。公開先は 
 - `storage.js` IndexedDBへの保存・読み込み
 - `notices.js` 奥付け注意書きの定型文
 - `sync.js` Dropbox同期（OAuth2 PKCE）
+- `export.js` ダウンロードとフォント読み込み
 - `vertical-pdf.js` 縦書き組版とPDF生成
 - `sw.js` Service Worker。更新時はキャッシュ名（subdesk-vNN）と `index.html` の `?v=NN` を同時に上げる
 
