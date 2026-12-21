@@ -227,12 +227,14 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const left = 19 * MM, right = pageW - 19 * MM;
         const width = Math.min(right - left, 74 * MM);
         const x0 = left;
-        let y = 38 * MM;
+        const entries = pageEntry.entries || [];
+        const blockHeight = 22 + 18 + entries.length * 15 + 12;
+        let y = Math.min(pageH - 24 * MM, 16 * MM + blockHeight);
         const rule = (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + 22, 15); }
         rule(y + 14); y -= 4;
         drawHorizontal('目　次', x0, y, 11); y -= 18;
-        for (const entry of pageEntry.entries || []) {
+        for (const entry of entries) {
           const size = 9;
           const pageText = String(entry.page);
           const titleWidth = width - textWidth(pageText, size) - 14;
