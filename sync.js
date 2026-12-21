@@ -83,20 +83,22 @@ export async function syncDownload() {
   });
   if (res.status === 409) return null;
   if (!res.ok) throw new Error(`Dropboxから取得できませんでした (${res.status})`);
-  return JSON.parse(await res.text());
+  const meta = JSON.parse(res.headers.get('Dropbox-API-Result') || '{}');
+  return { data: JSON.parse(await res.text()), rev: meta.rev || null };
 }
 
-export async function syncUpload(data) {
+export async function syncUpload(data, rev) {
   const token = await accessToken();
   const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
-      'Dropbox-API-Arg': JSON.stringify({ path: PATH, mode: 'overwrite', mute: true }),
+      'Dropbox-API-Arg': JSON.stringify({ path: PATH, mode: rev ? { '.tag': 'update', update: rev } : 'add', mute: true }),
       'Content-Type': 'application/octet-stream',
     },
     body: JSON.stringify(data),
   });
+  if (res.status === 409) throw new Error('Dropbox側が別の端末で更新されています。「今すぐ同期」で取り込んでから編集してください');
   if (!res.ok) throw new Error(`Dropboxへ保存できませんでした (${res.status})`);
   return res.json();
 }

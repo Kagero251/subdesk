@@ -48,6 +48,8 @@ function save() {
   scheduleSync();
 }
 let syncTimer = null;
+let syncReady = false; // auto-upload stays off until the first remote check finishes
+let uploadQueue = Promise.resolve();
 const syncData = () => ({ schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) });
 function renderSyncState() {
   const el = document.getElementById('syncState');
@@ -55,39 +57,57 @@ function renderSyncState() {
   const input = document.getElementById('dropboxAppKey');
   if (input && document.activeElement !== input) input.value = syncAppKey();
 }
-async function uploadSync(showToast = false) {
-  if (!syncConnected() || dbBlocked) return;
-  try {
+function uploadSync(showToast = false) {
+  if (!syncConnected() || dbBlocked) return Promise.resolve('skipped');
+  uploadQueue = uploadQueue.then(async () => {
     const data = syncData();
-    await syncUpload(data);
+    const rev = localStorage.getItem('subdesk-sync-rev') || null;
+    const meta = await syncUpload(data, rev);
+    if (meta && meta.rev) localStorage.setItem('subdesk-sync-rev', meta.rev);
     localStorage.setItem('subdesk-last-sync-at', data.exportedAt);
     localStorage.setItem('subdesk-local-changed-at', data.exportedAt);
     if (showToast) toast('Dropboxへ同期しました');
-  } catch (err) { toast(err.message); }
+    return 'uploaded';
+  }).catch((err) => { toast(err.message); return 'error'; });
+  return uploadQueue;
 }
 function scheduleSync() {
   if (!syncConnected()) return;
   localStorage.setItem('subdesk-local-changed-at', new Date().toISOString());
+  if (!syncReady) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => uploadSync(false), 3000);
 }
+const localHasData = () => state.works.length > 1 || state.chapters.some((c) => (c.body || '').trim()) || state.notes.length > 0;
 async function downloadSyncIfNewer() {
-  if (!syncConnected() || dbBlocked) return;
+  if (!syncConnected() || dbBlocked) return 'skipped';
   try {
     const remote = await syncDownload();
-    if (!remote) { await uploadSync(false); return; }
+    if (!remote) { syncReady = true; await uploadSync(false); return 'uploaded'; }
     const lastSync = localStorage.getItem('subdesk-last-sync-at') || '';
     const localChanged = localStorage.getItem('subdesk-local-changed-at') || '';
-    if (remote.exportedAt && remote.exportedAt > lastSync) {
-      if (localChanged > lastSync && !confirm('Dropbox側とこの端末の両方に変更があります。Dropbox側を取り込んで上書きしますか？')) return;
-      state = validateState(remote);
+    const remoteData = remote.data;
+    if (remoteData.exportedAt && remoteData.exportedAt > lastSync) {
+      const firstSync = !lastSync;
+      if ((firstSync && localHasData()) || localChanged > lastSync) {
+        if (!confirm('Dropbox側とこの端末の両方にデータがあります。Dropbox側を取り込んでこの端末を上書きしますか？（キャンセルすると、どちらも上書きせず、自動同期も止めたままにします）')) {
+          return 'cancelled';
+        }
+      }
+      state = validateState(remoteData);
       await writeState(state);
-      localStorage.setItem('subdesk-last-sync-at', remote.exportedAt);
-      localStorage.setItem('subdesk-local-changed-at', remote.exportedAt);
+      if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
+      localStorage.setItem('subdesk-last-sync-at', remoteData.exportedAt);
+      localStorage.setItem('subdesk-local-changed-at', remoteData.exportedAt);
+      syncReady = true;
       render();
       toast('Dropboxから取り込みました');
+      return 'imported';
     }
-  } catch (err) { toast(err.message); }
+    if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
+    syncReady = true;
+    return 'no-conflict';
+  } catch (err) { toast(err.message); return 'error'; }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', () => flushSave());
@@ -196,12 +216,16 @@ function render() {
     sel.innerHTML = characterOptions;
     if (noteCharacterNames.includes(current)) sel.value = current;
   }
-  $('relationDetail').innerHTML = state.currentCharacter
+  const legacyRelations = workRelations.filter((r) => !r.fromName && !r.toName && r.text);
+  const legacyHtml = legacyRelations.length
+    ? `<h3>旧形式の相関メモ</h3>` + legacyRelations.map((r) => `<div class="item"><span>${esc(r.text)}</span><button data-del="relations:${r.id}">削除</button></div>`).join('')
+    : '';
+  $('relationDetail').innerHTML = (state.currentCharacter
     ? `<p class="muted">${esc(state.currentCharacter)}の相関</p>` + (related.map((r) => {
         const other = r.fromName === state.currentCharacter ? r.toName : r.fromName;
         return `<div class="item"><span class="relation-name">${esc(other || '')}</span><span class="relation-label">${esc(r.label || r.text || '')}</span><button data-del="relations:${r.id}">削除</button></div>`;
       }).join('') || '<p class="muted">関わりのあるキャラクターはまだありません</p>')
-    : '';
+    : '') + legacyHtml;
   const workProgress = state.progress.filter((pr) => state.currentWorkId === 0 ? pr.workId == null : pr.workId === state.currentWorkId);
   const total = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
     .reduce((a, c) => a + (c._chars ??= countChars(c.body)), 0);
@@ -209,7 +233,7 @@ function render() {
   $('progressList').innerHTML = [...workProgress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); });
-  document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
+  document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentTimelineId = null; state.currentNoteId = Number(b.dataset.note); save(); render(); });
   document.querySelectorAll('[data-character]').forEach((b) => b.onclick = () => { state.currentCharacter = b.dataset.character; save(); render(); });
   document.querySelectorAll('[data-timeline]').forEach((b) => b.onclick = () => { state.currentTimelineId = Number(b.dataset.timeline); save(); render(); });
   document.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
@@ -272,7 +296,7 @@ function bind() {
   $('workSelect').onchange = (e) => {
     state.currentWorkId = Number(e.target.value);
     state.currentChapterId = state.chapters.find((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)?.id ?? null;
-    state.currentNoteId = null; save(); render();
+    state.currentTimelineId = null; state.currentNoteId = null; save(); render();
   };
   $('newWorkBtn').onclick = () => newWork();
   $('deleteWorkBtn').onclick = () => {
@@ -312,11 +336,11 @@ function bind() {
   };
   $('rubyBtn').onclick = () => wrapSelection('｜', '《るび》');
   $('boutenBtn').onclick = () => wrapSelection('《《', '》》');
-  $('noteCategory').onchange = () => { state.currentNoteId = null; render(); };
+  $('noteCategory').onchange = () => { state.currentTimelineId = null; state.currentNoteId = null; render(); };
   $('newNoteBtn').onclick = () => {
     if (!work() && state.currentWorkId !== 0) return;
     const n = { id: uid(), workId: work() ? work().id : null, category: $('noteCategory').value, title: '新しいメモ', body: '', createdAt: now(), updatedAt: now() };
-    state.notes.push(n); state.currentNoteId = n.id; save(); render();
+    state.notes.push(n); state.currentTimelineId = null; state.currentNoteId = n.id; save(); render();
   };
   $('saveNoteBtn').onclick = () => {
     if (!note()) { toast('先にメモを選んでください'); return; }
@@ -326,7 +350,7 @@ function bind() {
   $('deleteNoteBtn').onclick = () => {
     if (!note() || !confirm('このメモを削除しますか？')) return;
     state.notes = state.notes.filter((n) => n.id !== note().id);
-    state.currentNoteId = null; save(); render();
+    state.currentTimelineId = null; state.currentNoteId = null; save(); render();
   };
   const addItem = (key, inputId) => () => {
     const text = $(inputId).value.trim();
@@ -391,8 +415,8 @@ function bind() {
   };
   $('syncNowBtn').onclick = async () => {
     if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
-    await downloadSyncIfNewer();
-    await uploadSync(true);
+    const result = await downloadSyncIfNewer();
+    if (result === 'no-conflict') await uploadSync(true);
     renderSyncState();
   };
   $('syncDisconnectBtn').onclick = () => { syncDisconnect(); renderSyncState(); toast('Dropboxの接続を切りました'); };

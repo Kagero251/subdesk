@@ -1,5 +1,5 @@
 // データの形とバックアップ検証
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
@@ -13,7 +13,7 @@ export function validateState(data) {
   // Accept both the wrapped form {schemaVersion, exportedAt, state} and the legacy flat form.
   const st = (data.state && typeof data.state === 'object') ? data.state : data;
   for (const version of [data.schemaVersion, st.schemaVersion]) {
-    if (version !== undefined && version !== SCHEMA_VERSION) throw new Error(`未対応の版です（schemaVersion: ${version}）`);
+    if (version !== undefined && version !== 1 && version !== SCHEMA_VERSION) throw new Error(`未対応の版です（schemaVersion: ${version}）`);
   }
   for (const key of ['works','chapters','notes','timeline','relations','progress']) {
     if (!Array.isArray(st[key])) throw new Error(`${key} がありません`);
@@ -43,5 +43,9 @@ export function validateState(data) {
   // IDs may overlap across collections in migrated data; uid() uses one shared
   // counter, so keeping nextId above every existing ID prevents new collisions.
   const nextId = (Number.isSafeInteger(st.nextId) && st.nextId > maxId) ? st.nextId : maxId + 1;
-  return { ...emptyState(), ...st, schemaVersion: SCHEMA_VERSION, nextId };
+  // v1 -> v2 migration: progress gains workId (null = uncategorised),
+  // timeline items gain title/body, legacy relation text is kept as-is.
+  const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
+  const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
+  return { ...emptyState(), ...st, progress, timeline, schemaVersion: SCHEMA_VERSION, nextId };
 }
