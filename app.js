@@ -7,6 +7,17 @@ import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 
 let state = emptyState();
+let previewUrl = null;
+function showPdf(pdf, filename) {
+  const blob = new Blob([pdf], { type: 'application/pdf' });
+  if (!document.getElementById('pdfPreview')?.checked) { download(filename, blob); return; }
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  document.getElementById('previewFrame').src = previewUrl;
+  const link = document.getElementById('previewDownload');
+  link.href = previewUrl; link.download = filename;
+  document.getElementById('previewModal').hidden = false;
+}
 const pageSize = () => document.getElementById('pageSize')?.value || 'A6';
 const layoutBody = (body, title) => pageSize() === 'B6'
   ? layoutVertical(body, { charsPerColumn: 50, columnsPerPage: 20, chapterTitle: title })
@@ -342,6 +353,7 @@ function bind() {
   $('addIssueBtn').onclick = addColoRow('issues', { date: '', note: '' });
   $('addPublishBtn').onclick = addColoRow('publishRows', { label: '', value: '' });
   $('addContactBtn').onclick = addColoRow('contactRows', { label: '', value: '' });
+  $('previewClose').onclick = () => { $('previewModal').hidden = true; $('previewFrame').src = 'about:blank'; };
   $('syncConnectBtn').onclick = async () => {
     try { setSyncAppKey($('dropboxAppKey').value); await syncConnect(); }
     catch (err) { toast(err.message); }
@@ -450,7 +462,7 @@ function bind() {
       }
       const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', pageSize: pageSize() });
-      download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
+      showPdf(pdf, `${work()?.title || '作品'}-全文.pdf`);
       toast('作品全体の縦書きPDFを出力しました');
       fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
@@ -463,8 +475,7 @@ function bind() {
       const pages = layoutBody(chapter().body || '　', chapter().title || '');
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
         chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
-      download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`,
-        new Blob([pdf], { type: 'application/pdf' }));
+      showPdf(pdf, `${work()?.title || '作品'}-${chapter().title || '章'}.pdf`);
       toast('縦書きPDFを出力しました');
       fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
