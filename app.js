@@ -99,7 +99,7 @@ function validateState(data) {
 
 // ---------- helpers ----------
 export function countChars(text) {
-  return [...text.replace(/｜([^《]+)《[^》]*》/g, '$1')
+  return [...String(text ?? '').replace(/｜([^《]+)《[^》]*》/g, '$1')
     .replace(/([一-鿿々]+)《[^》]*》/g, '$1')
     .replace(/《《([^》]+)》》/g, '$1')].filter((c) => c !== '\n').length;
 }
@@ -109,7 +109,7 @@ function download(name, blob) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-const esc = (s) => s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ---------- render ----------
 function render() {
@@ -133,8 +133,11 @@ function render() {
     `<button class="item ${n.id === state.currentNoteId ? 'selected' : ''}" data-note="${n.id}"><span>${esc(n.title || '（無題）')}</span></button>`).join('') || '<p class="muted">メモはまだありません</p>';
   if (document.activeElement !== $('noteTitle')) $('noteTitle').value = note()?.title || '';
   if (document.activeElement !== $('noteBody')) $('noteBody').value = note()?.body || '';
+  const itemText = (i) => i.text || (i.title ? `${i.era ? i.era + '：' : ''}${i.title}${i.detail ? ' ― ' + i.detail : ''}`
+    : (i.fromName ? `${i.fromName} → ${i.toName}${i.label ? '（' + i.label + '）' : ''}` : ''));
   const list = (items, key) => items.filter((i) => i.workId === state.currentWorkId)
-    .map((i) => `<div class="item"><span>${esc(i.text)}</span><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((i) => `<div class="item"><span>${esc(itemText(i))}</span><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
   $('timelineList').innerHTML = list(state.timeline, 'timeline');
   $('relationList').innerHTML = list(state.relations, 'relations');
   const total = state.chapters.reduce((a, c) => a + countChars(c.body), 0);
