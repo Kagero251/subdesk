@@ -15,8 +15,7 @@ main{padding:12px 14px 40px;max-width:860px;margin:0 auto}
 .row>*{flex:0 1 auto}.row select,.row input[type=text]{flex:1 1 auto;min-width:0}
 select,input[type=text],textarea{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 textarea{line-height:1.9;resize:vertical}
-#tab-editor.active{display:flex;flex-direction:column;height:calc(100dvh - 118px)}
-#chapterBody{flex:1 1 auto;min-height:0;resize:none}
+#chapterBody{height:calc(100dvh - 32px);resize:none}
 textarea.small{min-height:22vh}
 .toolbar{display:flex;gap:8px;align-items:center;margin:8px 0}
 .muted{color:var(--muted);font-size:.85em}
