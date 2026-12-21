@@ -257,7 +257,7 @@ function bind() {
     toast('PDFを生成しています…');
     try {
       const { fontBytes, font, fontStream } = await loadFont();
-      const pages = layoutVertical(chapter().body || '　', { charsPerColumn: 40, columnsPerPage: 15 });
+      const pages = layoutVertical(chapter().body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: chapter().title || '' });
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
         chapterTitle: chapter().title || '', workTitle: work()?.title || '' });
       download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`,

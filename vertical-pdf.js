@@ -134,9 +134,13 @@ function tokenCells(tok) {
 }
 
 export function layoutVertical(text, opts) {
-  const { charsPerColumn = 40, columnsPerPage = 15 } = opts;
+  const { charsPerColumn = 40, columnsPerPage = 15, chapterTitle = '' } = opts;
   const pages = [];
   let page = [], column = [];
+  if (chapterTitle) {
+    page.push([...chapterTitle].map((ch) => ({ ch, title: true })));
+    page.push([{ ch: null }]);
+  }
   const pushColumn = () => { if (column.length) { page.push(column); column = []; } if (page.length >= columnsPerPage) { pages.push(page); page = []; } };
   const pushPage = () => { pushColumn(); if (page.length) { pages.push(page); page = []; } };
   for (const para of text.split('\n')) {
@@ -181,17 +185,43 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const contents = pages.map((page, pi) => {
     const cmds = [];
     const odd = pi % 2 === 0;
-    // header (fore-edge side) + folio
+    // Header in the top margin: baseline 12mm from the paper edge, fore-edge side.
+    // Odd pages: fore-edge is left. Even pages: fore-edge is right.
+    const headSize = 7.5;
+    const headY = pageH - 12 * MM;
     const head = odd ? chapterTitle : workTitle;
-    const headX = odd ? pageW - 10*MM : 10*MM;
-    [...head].forEach((ch, i) => cmds.push(glyphCmd(ch, headX - 3.5, topY - i * 7, 7)));
     const folio = String(pi + 1);
-    [...folio].forEach((ch, i) => cmds.push(glyphCmd(ch, headX - 3.5, 12*MM - i * 7, 7)));
-    const startX = pageW - 16*MM - bodySize / 2;
+    const folioCenterX = odd ? 17 * MM : pageW - 17 * MM;
+    const textWidth = (t, size) => [...t].reduce((a, ch) => a + (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size, 0);
+    const drawHorizontal = (t, startX, y, size) => {
+      let x = startX;
+      for (const ch of t) {
+        cmds.push(glyphCmd(ch, x, y, size));
+        x += (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size;
+      }
+    };
+    drawHorizontal(folio, folioCenterX - textWidth(folio, headSize) / 2, headY, headSize);
+    if (head) {
+      if (odd) drawHorizontal(head, folioCenterX + 6 * MM, headY, headSize);
+      else drawHorizontal(head, folioCenterX - 6 * MM - textWidth(head, headSize), headY, headSize);
+    }
+    // Text block anchored so the fore-edge margin (16mm) is exact;
+    // any pitch remainder falls on the gutter side.
+    const cols = 15;
+    const blockSpan = (cols - 1) * pitch;
+    const firstColX = odd
+      ? 16 * MM + bodySize / 2 + blockSpan
+      : pageW - 16 * MM - bodySize / 2;
     page.forEach((column, ci) => {
-      const x = startX - ci * pitch;
+      const x = firstColX - ci * pitch;
       column.forEach((cell, ri) => {
         if (!cell.ch) return;
+        if (cell.title) {
+          const titleSize = 12, titleAdvance = 12;
+          const yTop = topY - 2 * advance - ri * titleAdvance;
+          cmds.push(glyphCmd(cell.ch, x - titleSize / 2, yTop - titleSize * 0.82, titleSize));
+          return;
+        }
         const yTop = topY - ri * advance;
         let dx = -bodySize / 2, dy = -bodySize * 0.82;
         if (PUNCT.has(cell.ch)) { dx += bodySize * 0.58; dy += bodySize * 0.53 + bodySize * 0.06; }
