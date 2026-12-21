@@ -138,7 +138,10 @@ export function layoutVertical(text, opts) {
   const pages = [];
   let page = [], column = [];
   if (chapterTitle) {
-    page.push([...chapterTitle].map((ch) => ({ ch, title: true })));
+    const titleChars = [...chapterTitle];
+    for (let i = 0; i < titleChars.length; i += 28) {
+      page.push(titleChars.slice(i, i + 28).map((ch) => ({ ch, title: true })));
+    }
     page.push([{ ch: null }]);
   }
   const pushColumn = () => { if (column.length) { page.push(column); column = []; } if (page.length >= columnsPerPage) { pages.push(page); page = []; } };
@@ -149,7 +152,7 @@ export function layoutVertical(text, opts) {
     let idx = 0;
     while (idx < cells.length) {
       const cell = cells[idx];
-      if (column.length >= charsPerColumn && !NO_START.has(cell.ch)) pushColumn();
+      if (column.length >= charsPerColumn && (!NO_START.has(cell.ch) || column.length >= charsPerColumn + 2)) pushColumn();
       column.push(cell);
       idx++;
     }
@@ -208,18 +211,29 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
       drawHorizontal(folio, hiddenX, 3 * MM + 5 * MM, 7);
       if (pageEntry.type === 'notice' && pageEntry.text) {
         const lines = pageEntry.text.split('\n');
+        const lineCells = lines.map((l) => parseMarkup(l).flatMap(tokenCells));
         const size = 9, adv = 9, linePitch = 14;
-        const maxLen = Math.max(...lines.map((l) => [...l].length), 1);
+        const maxLen = Math.max(...lineCells.map((c) => c.length), 1);
         const scale = Math.min(1, (40 * adv) / (maxLen * adv), (15 * linePitch) / (lines.length * linePitch));
         const fs = size * scale, fa = adv * scale, fp = linePitch * scale;
         const blockW = (lines.length - 1) * fp;
         const startX = pageW / 2 + blockW / 2;
-        lines.forEach((line, li) => {
-          const chars = [...line];
-          const startY = pageH / 2 + (chars.length * fa) / 2;
-          chars.forEach((ch, ri) => {
-            if (ch === ' ' || ch === '　') return;
-            cmds.push(glyphCmd(ch, startX - li * fp - fs / 2, startY - ri * fa - fs * 0.82, fs));
+        lineCells.forEach((cells, li) => {
+          const startY = pageH / 2 + (cells.length * fa) / 2;
+          const colX = startX - li * fp;
+          cells.forEach((cell, ri) => {
+            const ch = cell.ch;
+            if (!ch || ch === ' ' || ch === '　') return;
+            cmds.push(glyphCmd(ch, colX - fs / 2, startY - ri * fa - fs * 0.82, fs));
+            if (cell.bouten) cmds.push(glyphCmd('・', colX + fs * 0.55, startY - ri * fa - fs * 0.82, fs * 0.6));
+            if (cell.ruby) {
+              const rs = fs / 2, ra = fa / 2;
+              const centerY = startY - (cell.rubyBaseLen * fa) / 2;
+              const rubyStartY = centerY + (cell.ruby.length * ra) / 2;
+              cell.ruby.forEach((rch, rj) => {
+                cmds.push(glyphCmd(rch, colX + fs * 0.48 - rs / 2, rubyStartY - rj * ra - rs * 0.82 + fs * 0.06, rs));
+              });
+            }
           });
         });
       }
@@ -228,27 +242,40 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const width = Math.min(right - left, 74 * MM);
         const x0 = left;
         const entries = pageEntry.entries || [];
-        const blockHeight = 22 + 18 + entries.length * 15 + 12;
+        const wrapTitle = (title, size, maxWidth) => {
+          const out = []; let cur = '';
+          for (const ch of title) {
+            if (cur && textWidth(cur + ch, size) > maxWidth) { out.push(cur); cur = ch; }
+            else cur += ch;
+          }
+          if (cur) out.push(cur);
+          return out.length ? out : [''];
+        };
+        const entryLines = entries.map((entry) => wrapTitle(entry.title, 10, width - textWidth(String(entry.page), 10) - 14));
+        const totalLines = entryLines.reduce((a, l) => a + l.length, 0);
+        const blockHeight = 22 + 18 + totalLines * 15 + 12;
         let y = Math.min(pageH - 24 * MM, 11 * MM + blockHeight);
         const rule = (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + 22, 15); }
         rule(y + 14); y -= 4;
         drawHorizontal('目　次', x0, y, 13); y -= 18;
-        for (const entry of entries) {
+        entries.forEach((entry, ei) => {
           const size = 10;
           const pageText = String(entry.page);
-          const titleWidth = width - textWidth(pageText, size) - 14;
-          let title = entry.title;
-          while (title && textWidth(title, size) > titleWidth) title = title.slice(0, -1);
-          drawHorizontal(title, x0, y, size);
-          const dotsStart = x0 + textWidth(title, size) + 4;
-          const dotsEnd = x0 + width - textWidth(pageText, size) - 4;
-          let dots = '';
-          while (dotsStart + textWidth(dots + '…', size) < dotsEnd) dots += '…';
-          if (dots) drawHorizontal(dots, dotsStart, y, size);
-          drawHorizontal(pageText, x0 + width - textWidth(pageText, size), y, size);
-          y -= 15;
-        }
+          const lines = entryLines[ei];
+          lines.forEach((title, li) => {
+            drawHorizontal(title, x0, y, size);
+            if (li === lines.length - 1) {
+              const dotsStart = x0 + textWidth(title, size) + 4;
+              const dotsEnd = x0 + width - textWidth(pageText, size) - 4;
+              let dots = '';
+              while (dotsStart + textWidth(dots + '…', size) < dotsEnd) dots += '…';
+              if (dots) drawHorizontal(dots, dotsStart, y, size);
+              drawHorizontal(pageText, x0 + width - textWidth(pageText, size), y, size);
+            }
+            y -= 15;
+          });
+        });
         rule(y + 6);
       }
       if (pageEntry.type === 'colophon') {
@@ -275,12 +302,13 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         };
         let scale = 1;
         let rows = layout(scale);
-        const available = 54 * MM - 6 - 13 * MM;
-        while (rows.reduce((a, r) => a + r.gap, 0) > available && scale > 0.45) {
+        const totalHeight = () => rows.reduce((a, r) => a + r.gap, 0);
+        const maxAvailable = pageH - 30 * MM - 13 * MM;
+        while (totalHeight() > maxAvailable && scale > 0.35) {
           scale -= 0.05;
           rows = layout(scale);
         }
-        let y = 54 * MM;
+        let y = Math.min(pageH - 30 * MM, Math.max(54 * MM, 13 * MM + totalHeight() + 6));
         const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         rule(y + 12); y -= 6;
         for (const row of rows) {

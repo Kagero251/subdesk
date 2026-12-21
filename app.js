@@ -263,8 +263,8 @@ function bind() {
   };
   const addItem = (key, inputId) => () => {
     const text = $(inputId).value.trim();
-    if (!text || !work()) return;
-    state[key].push({ id: uid(), workId: work().id, text, createdAt: now() });
+    if (!text) return;
+    state[key].push({ id: uid(), workId: state.currentWorkId === 0 ? null : work()?.id ?? null, text, createdAt: now() });
     $(inputId).value = ''; save(); render();
   };
   $('addTimelineBtn').onclick = addItem('timeline', 'timelineText');
@@ -366,8 +366,14 @@ function bind() {
       for (const n of colo.notices || []) if (n && !NOTICE_PRESETS.some(([id]) => id === n)) lines.push({ text: n, size: 9.5 });
       if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 9.5 });
       for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 9.5 });
-      const perTocPage = 16;
-      const tocCount = Math.max(1, Math.ceil(chs.length / perTocPage));
+      const tocLineCount = (c) => Math.max(1, Math.ceil([...(c.title || '（無題の章）')].length / 24));
+      const tocGroups = [[]];
+      for (const c of chs) {
+        const cur = tocGroups[tocGroups.length - 1];
+        if (cur.length && cur.reduce((a, x) => a + tocLineCount(x), 0) + tocLineCount(c) > 16) tocGroups.push([]);
+        tocGroups[tocGroups.length - 1].push(c);
+      }
+      const tocCount = tocGroups.length;
       let cursor = front.length + tocCount;
       const entries = chs.map((c) => {
         const count = layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' }).length;
@@ -376,8 +382,11 @@ function bind() {
         return entry;
       });
       const tocPages = [];
+      let entryIndex = 0;
       for (let i = 0; i < tocCount; i++) {
-        tocPages.push({ type: 'toc', workTitle: i === 0 ? (work()?.title || '') : '', entries: entries.slice(i * perTocPage, (i + 1) * perTocPage) });
+        const group = tocGroups[i];
+        tocPages.push({ type: 'toc', workTitle: i === 0 ? (work()?.title || '') : '', entries: entries.slice(entryIndex, entryIndex + group.length) });
+        entryIndex += group.length;
       }
       const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '' });

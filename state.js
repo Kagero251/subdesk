@@ -18,7 +18,7 @@ export function validateState(data) {
   for (const key of ['works','chapters','notes','timeline','relations','progress']) {
     if (!Array.isArray(st[key])) throw new Error(`${key} がありません`);
     for (const item of st[key]) {
-      if (!item || typeof item !== 'object' || !Number.isInteger(item.id) || item.id <= 0) throw new Error(`${key} の項目が不正です`);
+      if (!item || typeof item !== 'object' || !Number.isSafeInteger(item.id) || item.id <= 0) throw new Error(`${key} の項目が不正です`);
     }
   }
   for (const key of ['works','chapters','notes','timeline','relations','progress']) {
