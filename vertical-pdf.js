@@ -229,7 +229,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const x0 = left;
         const entries = pageEntry.entries || [];
         const blockHeight = 22 + 18 + entries.length * 15 + 12;
-        let y = Math.min(pageH - 24 * MM, 13 * MM + blockHeight);
+        let y = Math.min(pageH - 24 * MM, 11 * MM + blockHeight);
         const rule = (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + 22, 15); }
         rule(y + 14); y -= 4;
@@ -266,10 +266,10 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const layout = (scale) => {
           const rows = [];
           for (const line of pageEntry.lines || []) {
-            if (!line.text) { rows.push({ text: '', size: 9.5 * scale, gap: 6 * scale }); continue; }
-            const size = (line.size || 9.5) * scale;
+            if (!line.text) { rows.push({ text: '', size: 10.5 * scale, gap: 6 * scale }); continue; }
+            const size = (line.size || 10.5) * scale;
             const parts = wrap(line.text, size);
-            parts.forEach((part, i) => rows.push({ text: part, size, gap: i === parts.length - 1 ? (line.gap || 15) * scale : size * 1.5 }));
+            parts.forEach((part, i) => rows.push({ text: part, size, gap: i === parts.length - 1 ? (line.gap || 17) * scale : size * 1.5 }));
           }
           return rows;
         };
