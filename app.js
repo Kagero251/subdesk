@@ -1,5 +1,6 @@
 import { parseTtfCmap, layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
 import { SCHEMA_VERSION, emptyState, validateState } from './state.js';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js';
 import { loadState, writeState } from './storage.js';
 import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
@@ -42,6 +43,49 @@ function save() {
   $('saveState').textContent = '未保存…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 1000);
+  scheduleSync();
+}
+let syncTimer = null;
+const syncData = () => ({ schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) });
+function renderSyncState() {
+  const el = document.getElementById('syncState');
+  if (el) el.textContent = syncConnected() ? '（接続中）' : '（未接続）';
+  const input = document.getElementById('dropboxAppKey');
+  if (input && document.activeElement !== input) input.value = syncAppKey();
+}
+async function uploadSync(showToast = false) {
+  if (!syncConnected() || dbBlocked) return;
+  try {
+    const data = syncData();
+    await syncUpload(data);
+    localStorage.setItem('subdesk-last-sync-at', data.exportedAt);
+    localStorage.setItem('subdesk-local-changed-at', data.exportedAt);
+    if (showToast) toast('Dropboxへ同期しました');
+  } catch (err) { toast(err.message); }
+}
+function scheduleSync() {
+  if (!syncConnected()) return;
+  localStorage.setItem('subdesk-local-changed-at', new Date().toISOString());
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => uploadSync(false), 3000);
+}
+async function downloadSyncIfNewer() {
+  if (!syncConnected() || dbBlocked) return;
+  try {
+    const remote = await syncDownload();
+    if (!remote) { await uploadSync(false); return; }
+    const lastSync = localStorage.getItem('subdesk-last-sync-at') || '';
+    const localChanged = localStorage.getItem('subdesk-local-changed-at') || '';
+    if (remote.exportedAt && remote.exportedAt > lastSync) {
+      if (localChanged > lastSync && !confirm('Dropbox側とこの端末の両方に変更があります。Dropbox側を取り込んで上書きしますか？')) return;
+      state = validateState(remote);
+      await writeState(state);
+      localStorage.setItem('subdesk-last-sync-at', remote.exportedAt);
+      localStorage.setItem('subdesk-local-changed-at', remote.exportedAt);
+      render();
+      toast('Dropboxから取り込みました');
+    }
+  } catch (err) { toast(err.message); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', () => flushSave());
@@ -298,6 +342,17 @@ function bind() {
   $('addIssueBtn').onclick = addColoRow('issues', { date: '', note: '' });
   $('addPublishBtn').onclick = addColoRow('publishRows', { label: '', value: '' });
   $('addContactBtn').onclick = addColoRow('contactRows', { label: '', value: '' });
+  $('syncConnectBtn').onclick = async () => {
+    try { setSyncAppKey($('dropboxAppKey').value); await syncConnect(); }
+    catch (err) { toast(err.message); }
+  };
+  $('syncNowBtn').onclick = async () => {
+    if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
+    await downloadSyncIfNewer();
+    await uploadSync(true);
+    renderSyncState();
+  };
+  $('syncDisconnectBtn').onclick = () => { syncDisconnect(); renderSyncState(); toast('Dropboxの接続を切りました'); };
   $('exportBtn').onclick = () => {
     const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
@@ -418,6 +473,9 @@ function bind() {
 
 async function init() {
   bind();
+  renderSyncState();
+  try { if (await syncHandleRedirect()) toast('Dropboxに接続しました'); } catch (err) { toast(err.message); }
+  renderSyncState();
   let saved = null;
   try {
     saved = await loadState();
@@ -447,6 +505,8 @@ async function init() {
     save();
   }
   render();
+  renderSyncState();
+  downloadSyncIfNewer();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 init();

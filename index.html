@@ -6,7 +6,7 @@
 <title>サブデスク（独立版・試作）</title>
 <meta name="theme-color" content="#f4efe6">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=47">
+<link rel="stylesheet" href="style.css?v=48">
 </head>
 <body>
 <header>
@@ -48,6 +48,16 @@
       <button id="workPdfBtn" type="button">作品全体PDF</button>
       <label>判型 <select id="pageSize"><option value="A6">A6</option><option value="B6">B6</option></select></label>
     </div>
+    <details id="syncBox">
+      <summary>Dropbox同期 <span id="syncState" class="muted"></span></summary>
+      <input id="dropboxAppKey" type="text" placeholder="Dropbox App key">
+      <div class="row">
+        <button id="syncConnectBtn" type="button">Dropboxに接続</button>
+        <button id="syncNowBtn" type="button">今すぐ同期</button>
+        <button id="syncDisconnectBtn" type="button">接続を切る</button>
+      </div>
+      <p class="muted">同期すると、保存のたびにDropboxのアプリ専用フォルダへ全データを置きます。開いたときはDropbox側が新しければ取り込みます。</p>
+    </details>
     <p class="muted">注意書き・奥付け</p>
     <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
     <input id="colophonSubtitle" type="text" placeholder="副題">
@@ -119,6 +129,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=47"></script>
+<script type="module" src="app.js?v=48"></script>
 </body>
 </html>
