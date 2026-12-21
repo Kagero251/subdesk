@@ -139,7 +139,17 @@ function render() {
   if (document.activeElement !== $('chapterBody')) $('chapterBody').value = chapter()?.body || '';
   $('charCount').textContent = chapter() ? `${countChars(chapter().body)}字` : '';
   $('chapterList').innerHTML = chs.map((c) =>
-    `<button class="item ${c.id === state.currentChapterId ? 'selected' : ''}" data-chapter="${c.id}"><span>${esc(c.title || '（無題の章）')}</span><small>${countChars(c.body)}字</small></button>`).join('') || '<p class="muted">章はまだありません</p>';
+    `<div class="item ${c.id === state.currentChapterId ? 'selected' : ''}"><button data-chapter="${c.id}" style="flex:1;text-align:left;border:none;background:none;padding:0"><span>${esc(c.title || '（無題の章）')}</span> <small>${countChars(c.body)}字</small></button><button data-move="${c.id}:-1" aria-label="上へ">↑</button><button data-move="${c.id}:1" aria-label="下へ">↓</button></div>`).join('') || '<p class="muted">章はまだありません</p>';
+  if (document.activeElement !== $('chapterSynopsis')) $('chapterSynopsis').value = chapter()?.synopsis || '';
+  $('chapterStatus').value = chapter()?.status || 'not_started';
+  if (document.activeElement !== $('chapterMemo')) $('chapterMemo').value = chapter()?.memo || '';
+  if (document.activeElement !== $('workMemo')) $('workMemo').value = work()?.memo || '';
+  const colo = work()?.colophon || {};
+  if (document.activeElement !== $('colophonSubtitle')) $('colophonSubtitle').value = colo.subtitle || '';
+  if (document.activeElement !== $('colophonAuthor')) $('colophonAuthor').value = work()?.author || '';
+  if (document.activeElement !== $('colophonPublisher')) $('colophonPublisher').value = work()?.publisher || '';
+  if (document.activeElement !== $('colophonContact')) $('colophonContact').value = work()?.contact || '';
+  if (document.activeElement !== $('noticePageText')) $('noticePageText').value = colo.noticePageText || '';
   const cat = $('noteCategory').value;
   const notes = state.notes.filter((n) => (state.currentWorkId === 0 ? n.workId == null : n.workId === state.currentWorkId) && n.category === cat);
   $('noteList').innerHTML = notes.map((n) =>
@@ -157,8 +167,19 @@ function render() {
   $('progressSummary').textContent = `累計 ${total}字 ／ 記録 ${state.progress.length}件`;
   $('progressList').innerHTML = [...state.progress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
-  document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); switchTab('editor'); });
+  document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); });
   document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
+  document.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
+    const [id, dir] = b.dataset.move.split(':');
+    const list = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
+      .sort((a, b2) => (a.order ?? 0) - (b2.order ?? 0));
+    const i = list.findIndex((c) => c.id === Number(id));
+    const j = i + Number(dir);
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((c, k) => { c.order = k * 10; });
+    save(); render();
+  });
   document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => {
     const [key, id] = b.dataset.del.split(':');
     state[key] = state[key].filter((i) => i.id !== Number(id)); save(); render();
@@ -287,6 +308,16 @@ function bind() {
     state.progress.push({ id: uid(), date: new Date().toISOString().slice(0, 10), text, createdAt: now() });
     $('progressText').value = ''; save(); render();
   };
+  $('chapterSynopsis').oninput = (e) => { if (chapter()) { chapter().synopsis = e.target.value; save(); } };
+  $('chapterStatus').onchange = (e) => { if (chapter()) { chapter().status = e.target.value; save(); } };
+  $('chapterMemo').oninput = (e) => { if (chapter()) { chapter().memo = e.target.value; save(); } };
+  $('workMemo').oninput = (e) => { if (work()) { work().memo = e.target.value; save(); } };
+  const coloField = (id, apply) => { $(id).oninput = (e) => { if (!work()) return; work().colophon = work().colophon || {}; apply(e.target.value); save(); }; };
+  coloField('colophonSubtitle', (v) => { work().colophon.subtitle = v; });
+  coloField('noticePageText', (v) => { work().colophon.noticePageText = v; });
+  $('colophonAuthor').oninput = (e) => { if (work()) { work().author = e.target.value; save(); } };
+  $('colophonPublisher').oninput = (e) => { if (work()) { work().publisher = e.target.value; save(); } };
+  $('colophonContact').oninput = (e) => { if (work()) { work().contact = e.target.value; save(); } };
   $('exportBtn').onclick = () => {
     const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,

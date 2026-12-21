@@ -78,7 +78,32 @@
       <div class="row"><input id="relationText" type="text" placeholder="誰と誰が、どう関わっているか"><button id="addRelationBtn" type="button">追加</button></div>
       <div id="relationList" class="list"></div>
     </div>
-    <div id="sub-chapters" class="sub"><div id="chapterList" class="list"></div></div>
+    <div id="sub-chapters" class="sub">
+      <div id="chapterList" class="list"></div>
+      <p class="muted">選んだ章のあらすじ・状態・メモ</p>
+      <textarea id="chapterSynopsis" class="small" placeholder="あらすじ"></textarea>
+      <div class="row">
+        <select id="chapterStatus">
+          <option value="not_started">未着手</option>
+          <option value="writing">執筆中</option>
+          <option value="draft">仮書き</option>
+          <option value="done">完成</option>
+          <option value="revise">要改稿</option>
+        </select>
+        <input id="chapterMemo" type="text" placeholder="章メモ">
+      </div>
+      <p class="muted">作品メモ・奥付け</p>
+      <textarea id="workMemo" class="small" placeholder="作品メモ"></textarea>
+      <div class="row">
+        <input id="colophonSubtitle" type="text" placeholder="副題">
+        <input id="colophonAuthor" type="text" placeholder="著者">
+      </div>
+      <div class="row">
+        <input id="colophonPublisher" type="text" placeholder="発行">
+        <input id="colophonContact" type="text" placeholder="連絡先">
+      </div>
+      <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
+    </div>
     <div id="sub-progress" class="sub">
       <div class="row"><input id="progressText" type="text" placeholder="今日の進捗"><button id="addProgressBtn" type="button">記録</button></div>
       <div id="progressSummary" class="muted"></div>
