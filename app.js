@@ -7,26 +7,6 @@ import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 
 let state = emptyState();
-let previewUrl = null;
-let previewWindow = null;
-function reservePreview() {
-  previewWindow = document.getElementById('pdfPreview')?.checked ? window.open('about:blank', '_blank') : null;
-}
-function showPdf(pdf, filename) {
-  const blob = new Blob([pdf], { type: 'application/pdf' });
-  if (!document.getElementById('pdfPreview')?.checked) { download(filename, blob); return; }
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = URL.createObjectURL(blob);
-  const opened = previewWindow && !previewWindow.closed ? previewWindow : null;
-  if (opened) opened.location.href = previewUrl;
-  previewWindow = null;
-  if (!opened) {
-    document.getElementById('previewFrame').src = previewUrl;
-    const link = document.getElementById('previewDownload');
-    link.href = previewUrl; link.download = filename;
-    document.getElementById('previewModal').hidden = false;
-  }
-}
 const pageSize = () => document.getElementById('pageSize')?.value || 'A6';
 const layoutBody = (body, title) => pageSize() === 'B6'
   ? layoutVertical(body, { charsPerColumn: 50, columnsPerPage: 20, chapterTitle: title })
@@ -362,7 +342,6 @@ function bind() {
   $('addIssueBtn').onclick = addColoRow('issues', { date: '', note: '' });
   $('addPublishBtn').onclick = addColoRow('publishRows', { label: '', value: '' });
   $('addContactBtn').onclick = addColoRow('contactRows', { label: '', value: '' });
-  $('previewClose').onclick = () => { $('previewModal').hidden = true; $('previewFrame').src = 'about:blank'; };
   $('syncConnectBtn').onclick = async () => {
     try { setSyncAppKey($('dropboxAppKey').value); await syncConnect(); }
     catch (err) { toast(err.message); }
@@ -421,7 +400,6 @@ function bind() {
     toast('作品全体を書き出しました');
   };
   $('workPdfBtn').onclick = async () => {
-    reservePreview();
     const chs = workChapters();
     if (!chs.length) { toast('章がありません'); return; }
     toast('PDFを生成しています…');
@@ -472,13 +450,12 @@ function bind() {
       }
       const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', pageSize: pageSize() });
-      showPdf(pdf, `${work()?.title || '作品'}-全文.pdf`);
+      download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('作品全体の縦書きPDFを出力しました');
       fontCache = null;
-    } catch (err) { if (previewWindow) previewWindow.close(); previewWindow = null; toast(`PDF生成に失敗しました: ${err.message}`); }
+    } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
   $('pdfBtn').onclick = async () => {
-    reservePreview();
     if (!chapter()) return;
     toast('PDFを生成しています…');
     try {
@@ -486,10 +463,10 @@ function bind() {
       const pages = layoutBody(chapter().body || '　', chapter().title || '');
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
         chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
-      showPdf(pdf, `${work()?.title || '作品'}-${chapter().title || '章'}.pdf`);
+      download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('縦書きPDFを出力しました');
       fontCache = null;
-    } catch (err) { if (previewWindow) previewWindow.close(); previewWindow = null; toast(`PDF生成に失敗しました: ${err.message}`); }
+    } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
 }
 

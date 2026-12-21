@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=51">
+<link rel="stylesheet" href="style.css?v=52">
 </head>
 <body>
 <header>
@@ -48,7 +48,6 @@
       <button id="pdfBtn" type="button">章PDF</button>
       <button id="workTxtBtn" type="button">作品全体TXT</button>
       <button id="workPdfBtn" type="button">作品全体PDF</button>
-      <label><input type="checkbox" id="pdfPreview"> プレビュー</label>
       <label>判型 <select id="pageSize"><option value="A6">A6</option><option value="B6">B6</option></select></label>
     </div>
     <details id="syncBox">
@@ -131,11 +130,9 @@
     </div>
   </section>
 </main>
-<div id="previewModal" hidden>
-  <div class="preview-bar"><span>PDFプレビュー</span><a id="previewDownload" href="#" download>保存</a><button id="previewClose" type="button">閉じる</button></div>
   <iframe id="previewFrame" title="PDFプレビュー"></iframe>
 </div>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=51"></script>
+<script type="module" src="app.js?v=52"></script>
 </body>
 </html>
