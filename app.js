@@ -1,4 +1,4 @@
-import { parseTtfCmap, layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
+import { parseTtfCmap, layoutVertical, layoutHorizontal, buildVerticalPdf } from './vertical-pdf.js';
 import { SCHEMA_VERSION, emptyState, validateState } from './state.js';
 import { loadState, writeState } from './storage.js';
 import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
@@ -6,6 +6,10 @@ import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 
 let state = emptyState();
+const layoutBody = (body, title) => document.getElementById('horizontalPdf')?.checked
+  ? layoutHorizontal(body, { charsPerLine: 24, linesPerPage: 20, chapterTitle: title })
+  : layoutVertical(body, { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: title });
+const pdfOrientation = () => document.getElementById('horizontalPdf')?.checked ? 'horizontal' : 'vertical';
 const $ = (id) => document.getElementById(id);
 const now = () => new Date().toISOString();
 const uid = () => state.nextId++;
@@ -347,7 +351,7 @@ function bind() {
       const { fontBytes, font, fontStream } = await loadFont();
       const colo = work()?.colophon || {};
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
-      const bodyPages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
+      const bodyPages = chs.flatMap((c) => layoutBody(c.body || '　', c.title || '')
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
       const lines = [{ text: work()?.title || '', size: 16, gap: 10 }];
       if (colo.subtitle) lines.push({ text: colo.subtitle, size: 12.5, gap: 19 });
@@ -376,7 +380,7 @@ function bind() {
       const tocCount = tocGroups.length;
       let cursor = front.length + tocCount;
       const entries = chs.map((c) => {
-        const count = layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' }).length;
+        const count = layoutBody(c.body || '　', c.title || '').length;
         const entry = { title: c.title || '（無題の章）', page: cursor + 1 };
         cursor += count;
         return entry;
@@ -389,9 +393,9 @@ function bind() {
         entryIndex += group.length;
       }
       const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
-      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '' });
+      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', orientation: pdfOrientation() });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
-      toast('作品全体の縦書きPDFを出力しました');
+      toast(pdfOrientation() === 'horizontal' ? '作品全体の横書きPDFを出力しました' : '作品全体の縦書きPDFを出力しました');
       fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
@@ -400,12 +404,12 @@ function bind() {
     toast('PDFを生成しています…');
     try {
       const { fontBytes, font, fontStream } = await loadFont();
-      const pages = layoutVertical(chapter().body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: chapter().title || '' });
+      const pages = layoutBody(chapter().body || '　', chapter().title || '');
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
-        chapterTitle: chapter().title || '', workTitle: work()?.title || '' });
+        chapterTitle: chapter().title || '', workTitle: work()?.title || '', orientation: pdfOrientation() });
       download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`,
         new Blob([pdf], { type: 'application/pdf' }));
-      toast('縦書きPDFを出力しました');
+      toast(pdfOrientation() === 'horizontal' ? '横書きPDFを出力しました' : '縦書きPDFを出力しました');
       fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
