@@ -389,8 +389,8 @@ function bind() {
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
       const bodyPages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
-      const lines = [{ text: work()?.title || '', size: 15, gap: 20 }];
-      if (colo.subtitle) lines.push({ text: colo.subtitle, size: 10.5, gap: 17 });
+      const lines = [{ text: work()?.title || '', size: 17, gap: 22 }];
+      if (colo.subtitle) lines.push({ text: colo.subtitle, size: 12.5, gap: 19 });
       lines.push({ text: '' });
       for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
       const publishRows = (colo.publishRows || []).filter((r) => r.value);
@@ -406,8 +406,8 @@ function bind() {
         'no-repost': '本誌の無断転載・複製・アップロードを禁じます。',
         'unofficial': '本誌は個人が制作した非公式の二次創作です。原作者・出版社・公式とは一切関係ありません。',
       };
-      for (const n of colo.notices || []) if (n) lines.push({ text: presetNotices[n] || n, size: 7.5 });
-      if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 7.5 });
+      for (const n of colo.notices || []) if (n) lines.push({ text: presetNotices[n] || n, size: 9.5 });
+      if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 9.5 });
       const perTocPage = 16;
       const tocCount = Math.max(1, Math.ceil(chs.length / perTocPage));
       let cursor = front.length + tocCount;
