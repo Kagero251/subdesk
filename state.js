@@ -4,7 +4,7 @@ export const SCHEMA_VERSION = 1;
 export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [],
-  currentWorkId: null, currentChapterId: null, currentNoteId: null,
+  currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
 
@@ -37,6 +37,7 @@ export function validateState(data) {
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
   if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
+  if (st.currentTimelineId != null && !st.timeline.some((t) => t.id === st.currentTimelineId)) throw new Error('現在の年表参照が不正です');
   if (st.nextId !== undefined && !Number.isSafeInteger(st.nextId)) throw new Error('nextId が不正です');
   const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
   // IDs may overlap across collections in migrated data; uid() uses one shared

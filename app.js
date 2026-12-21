@@ -17,6 +17,7 @@ const uid = () => state.nextId++;
 const work = () => state.works.find((w) => w.id === state.currentWorkId) || null;
 const chapter = () => state.chapters.find((c) => c.id === state.currentChapterId) || null;
 const note = () => state.notes.find((n) => n.id === state.currentNoteId) || null;
+const timelineItem = () => state.timeline.find((t) => t.id === state.currentTimelineId) || null;
 
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -177,7 +178,12 @@ function render() {
   const list = (items, key) => items.filter((i) => state.currentWorkId === 0 ? i.workId == null : i.workId === state.currentWorkId)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((i) => `<div class="item"><span>${esc(itemText(i))}</span><button data-edit="${key}:${i.id}">編集</button><button data-del="${key}:${i.id}">削除</button></div>`).join('') || '<p class="muted">まだありません</p>';
-  $('timelineList').innerHTML = list(state.timeline, 'timeline');
+  const timelineItems = state.timeline.filter((i) => state.currentWorkId === 0 ? i.workId == null : i.workId === state.currentWorkId)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  $('timelineList').innerHTML = timelineItems.map((i) =>
+    `<button class="item ${i.id === state.currentTimelineId ? 'selected' : ''}" data-timeline="${i.id}"><span>${esc(i.title || i.text || '（無題）')}</span></button>`).join('') || '<p class="muted">年表はまだありません</p>';
+  if (document.activeElement !== $('timelineTitle')) $('timelineTitle').value = timelineItem() ? (timelineItem().title || timelineItem().text || '') : '';
+  if (document.activeElement !== $('timelineBody')) $('timelineBody').value = timelineItem() ? (timelineItem().body || timelineItem().detail || (timelineItem().era ? `時代：${timelineItem().era}` : '')) : '';
   $('relationList').innerHTML = list(state.relations, 'relations');
   const workProgress = state.progress.filter((pr) => state.currentWorkId === 0 ? pr.workId == null : pr.workId === state.currentWorkId);
   const total = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
@@ -187,6 +193,7 @@ function render() {
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); });
   document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentNoteId = Number(b.dataset.note); save(); render(); });
+  document.querySelectorAll('[data-timeline]').forEach((b) => b.onclick = () => { state.currentTimelineId = Number(b.dataset.timeline); save(); render(); });
   document.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
     const [id, dir] = b.dataset.move.split(':');
     const list = state.chapters.filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
@@ -330,7 +337,23 @@ function bind() {
     state[key].push({ id: uid(), workId: state.currentWorkId === 0 ? null : work()?.id ?? null, text, createdAt: now() });
     $(inputId).value = ''; save(); render();
   };
-  $('addTimelineBtn').onclick = addItem('timeline', 'timelineText');
+  $('newTimelineBtn').onclick = () => {
+    const t = { id: uid(), workId: state.currentWorkId === 0 ? null : work()?.id ?? null, title: '新しい出来事', body: '', createdAt: now(), updatedAt: now() };
+    state.timeline.push(t); state.currentTimelineId = t.id; save(); render();
+  };
+  $('saveTimelineBtn').onclick = () => {
+    if (!timelineItem()) { toast('先に年表を選んでください'); return; }
+    timelineItem().title = $('timelineTitle').value;
+    timelineItem().body = $('timelineBody').value;
+    delete timelineItem().text; delete timelineItem().detail; delete timelineItem().era;
+    timelineItem().updatedAt = now();
+    save(); render(); toast('年表を保存しました');
+  };
+  $('deleteTimelineBtn').onclick = () => {
+    if (!timelineItem() || !confirm('この年表を削除しますか？')) return;
+    state.timeline = state.timeline.filter((t) => t.id !== timelineItem().id);
+    state.currentTimelineId = null; save(); render();
+  };
   $('addRelationBtn').onclick = addItem('relations', 'relationText');
   $('addProgressBtn').onclick = () => {
     const text = $('progressText').value.trim();
