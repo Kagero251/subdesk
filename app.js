@@ -146,10 +146,30 @@ function render() {
   if (document.activeElement !== $('workMemo')) $('workMemo').value = work()?.memo || '';
   const colo = work()?.colophon || {};
   if (document.activeElement !== $('colophonSubtitle')) $('colophonSubtitle').value = colo.subtitle || '';
-  if (document.activeElement !== $('colophonAuthor')) $('colophonAuthor').value = work()?.author || '';
-  if (document.activeElement !== $('colophonPublisher')) $('colophonPublisher').value = work()?.publisher || '';
-  if (document.activeElement !== $('colophonContact')) $('colophonContact').value = work()?.contact || '';
   if (document.activeElement !== $('noticePageText')) $('noticePageText').value = colo.noticePageText || '';
+  const editingColo = ['issueRows','publishRows','contactRows','noticeRows'].some((id) => $(id).contains(document.activeElement));
+  if (!editingColo) {
+    const rowHtml = (key, rows, fields) => rows.map((r, i) =>
+      `<div class="row">${fields.map(([f, ph]) => `<input type="text" data-colo="${key}:${i}:${f}" placeholder="${ph}" value="${esc(typeof r === 'string' ? r : (r[f] || ''))}">`).join('')}<button data-colo-del="${key}:${i}" type="button">削除</button></div>`).join('');
+    $('issueRows').innerHTML = rowHtml('issues', colo.issues || [], [['date','日付'],['note','版・備考']]);
+    $('publishRows').innerHTML = rowHtml('publishRows', colo.publishRows || [], [['label','項目'],['value','内容']]);
+    $('contactRows').innerHTML = rowHtml('contactRows', colo.contactRows || [], [['label','項目'],['value','内容']]);
+    $('noticeRows').innerHTML = rowHtml('notices', colo.notices || [], [['text','注意書き']]);
+    document.querySelectorAll('[data-colo]').forEach((input) => input.oninput = () => {
+      if (!work()) return;
+      work().colophon = work().colophon || {};
+      const [key, i, f] = input.dataset.colo.split(':');
+      if (key === 'notices') work().colophon.notices[Number(i)] = input.value;
+      else work().colophon[key][Number(i)][f] = input.value;
+      save();
+    });
+    document.querySelectorAll('[data-colo-del]').forEach((b) => b.onclick = () => {
+      if (!work()) return;
+      const [key, i] = b.dataset.coloDel.split(':');
+      work().colophon[key].splice(Number(i), 1);
+      save(); render();
+    });
+  }
   const cat = $('noteCategory').value;
   const notes = state.notes.filter((n) => (state.currentWorkId === 0 ? n.workId == null : n.workId === state.currentWorkId) && n.category === cat);
   $('noteList').innerHTML = notes.map((n) =>
@@ -315,9 +335,17 @@ function bind() {
   const coloField = (id, apply) => { $(id).oninput = (e) => { if (!work()) return; work().colophon = work().colophon || {}; apply(e.target.value); save(); }; };
   coloField('colophonSubtitle', (v) => { work().colophon.subtitle = v; });
   coloField('noticePageText', (v) => { work().colophon.noticePageText = v; });
-  $('colophonAuthor').oninput = (e) => { if (work()) { work().author = e.target.value; save(); } };
-  $('colophonPublisher').oninput = (e) => { if (work()) { work().publisher = e.target.value; save(); } };
-  $('colophonContact').oninput = (e) => { if (work()) { work().contact = e.target.value; save(); } };
+  const addColoRow = (key, row) => () => {
+    if (!work()) return;
+    work().colophon = work().colophon || {};
+    work().colophon[key] = work().colophon[key] || [];
+    work().colophon[key].push(row);
+    save(); render();
+  };
+  $('addIssueBtn').onclick = addColoRow('issues', { date: '', note: '' });
+  $('addPublishBtn').onclick = addColoRow('publishRows', { label: '', value: '' });
+  $('addContactBtn').onclick = addColoRow('contactRows', { label: '', value: '' });
+  $('addNoticeBtn').onclick = addColoRow('notices', '');
   $('exportBtn').onclick = () => {
     const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
@@ -365,11 +393,15 @@ function bind() {
       if (colo.subtitle) lines.push({ text: colo.subtitle, size: 9.5, gap: 16 });
       lines.push({ text: '' });
       for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
-      for (const row of colo.publishRows || []) if (row.value) lines.push({ text: `${row.label}　${row.value}` });
-      if (work()?.author) lines.push({ text: `著者　${work().author}` });
-      if (work()?.publisher) lines.push({ text: `発行　${work().publisher}` });
-      for (const row of colo.contactRows || []) if (row.value) lines.push({ text: `${row.label}　${row.value}` });
-      if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
+      const publishRows = (colo.publishRows || []).filter((r) => r.value);
+      if (publishRows.length) for (const row of publishRows) lines.push({ text: `${row.label}　${row.value}` });
+      else {
+        if (work()?.author) lines.push({ text: `著者　${work().author}` });
+        if (work()?.publisher) lines.push({ text: `発行　${work().publisher}` });
+      }
+      const contactRows = (colo.contactRows || []).filter((r) => r.value);
+      if (contactRows.length) for (const row of contactRows) lines.push({ text: `${row.label}　${row.value}` });
+      else if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
       for (const n of colo.notices || []) if (n) lines.push({ text: n, size: 7.5 });
       if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 7.5 });
       const pages = [...front, ...bodyPages, { type: 'colophon', lines }];

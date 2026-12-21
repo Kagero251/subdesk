@@ -48,15 +48,16 @@
       <button id="workPdfBtn" type="button">作品全体PDF</button>
     </div>
     <p class="muted">注意書き・奥付け</p>
-      <div class="row">
-        <input id="colophonSubtitle" type="text" placeholder="副題">
-        <input id="colophonAuthor" type="text" placeholder="著者">
-      </div>
-      <div class="row">
-        <input id="colophonPublisher" type="text" placeholder="発行">
-        <input id="colophonContact" type="text" placeholder="連絡先">
-      </div>
-      <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
+    <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
+    <input id="colophonSubtitle" type="text" placeholder="副題">
+    <p class="muted">発行履歴 <button id="addIssueBtn" type="button">＋追加</button></p>
+    <div id="issueRows"></div>
+    <p class="muted">発行・印刷など <button id="addPublishBtn" type="button">＋追加</button></p>
+    <div id="publishRows"></div>
+    <p class="muted">連絡先 <button id="addContactBtn" type="button">＋追加</button></p>
+    <div id="contactRows"></div>
+    <p class="muted">奥付け内の注意書き <button id="addNoticeBtn" type="button">＋追加</button></p>
+    <div id="noticeRows"></div>
   </section>
   <section id="tab-info" class="tab">
     <nav class="subtabs">

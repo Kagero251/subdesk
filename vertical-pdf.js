@@ -226,15 +226,38 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
       if (pageEntry.type === 'colophon') {
         const left = 16 * MM + 3 * MM, right = pageW - 16 * MM - 3 * MM;
         const width = right - left;
+        const wrap = (text, size) => {
+          const out = []; let cur = '';
+          for (const ch of text) {
+            if (cur && textWidth(cur + ch, size) > width) { out.push(cur); cur = ch; }
+            else cur += ch;
+          }
+          if (cur) out.push(cur);
+          return out.length ? out : [''];
+        };
+        const layout = (scale) => {
+          const rows = [];
+          for (const line of pageEntry.lines || []) {
+            if (!line.text) { rows.push({ text: '', size: 8.5 * scale, gap: 6 * scale }); continue; }
+            const size = (line.size || 8.5) * scale;
+            const parts = wrap(line.text, size);
+            parts.forEach((part, i) => rows.push({ text: part, size, gap: i === parts.length - 1 ? (line.gap || 13) * scale : size * 1.5 }));
+          }
+          return rows;
+        };
+        let scale = 1;
+        let rows = layout(scale);
+        const available = 42 * MM - 6 - 14 * MM;
+        while (rows.reduce((a, r) => a + r.gap, 0) > available && scale > 0.45) {
+          scale -= 0.05;
+          rows = layout(scale);
+        }
         let y = 42 * MM;
         const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         rule(y + 8); y -= 6;
-        for (const line of pageEntry.lines || []) {
-          if (!line.text) { y -= 6; continue; }
-          let size = line.size || 8.5;
-          while (textWidth(line.text, size) > width && size > 5) size -= 0.5;
-          drawHorizontal(line.text, left, y, size);
-          y -= (line.gap || 13);
+        for (const row of rows) {
+          if (row.text) drawHorizontal(row.text, left, y, row.size);
+          y -= row.gap;
         }
         rule(y + 4);
       }
