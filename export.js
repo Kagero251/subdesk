@@ -30,3 +30,28 @@ export async function loadFont() {
   return fontCache;
 }
 export function releaseFont() { fontCache = null; }
+
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
+
+// Build colophon lines for the whole-work PDF from a work's colophon settings.
+export function colophonLines(work) {
+  const colo = work?.colophon || {};
+  const lines = [{ text: work?.title || '', size: 16, gap: 10 }];
+  if (colo.subtitle) lines.push({ text: colo.subtitle, size: 12.5, gap: 19 });
+  lines.push({ text: '' });
+  for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
+  const publishRows = (colo.publishRows || []).filter((r) => r.value);
+  if (publishRows.length) for (const row of publishRows) lines.push({ text: `${row.label}　${row.value}` });
+  else {
+    if (work?.author) lines.push({ text: `著者　${work.author}` });
+    if (work?.publisher) lines.push({ text: `発行　${work.publisher}` });
+  }
+  const contactRows = (colo.contactRows || []).filter((r) => r.value);
+  if (contactRows.length) for (const row of contactRows) lines.push({ text: `${row.label}　${row.value}` });
+  else if (work?.contact) lines.push({ text: `連絡先　${work.contact}` });
+  for (const [id, text] of NOTICE_PRESETS) if ((colo.notices || []).includes(id)) lines.push({ text, size: 9.5 });
+  for (const n of colo.notices || []) if (n && !NOTICE_PRESETS.some(([id]) => id === n)) lines.push({ text: n, size: 9.5 });
+  if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 9.5 });
+  for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 9.5 });
+  return lines;
+}

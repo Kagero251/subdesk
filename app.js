@@ -1,5 +1,5 @@
 import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
-import { download, loadFont, releaseFont } from './export.js';
+import { download, loadFont, releaseFont, colophonLines } from './export.js';
 import { SCHEMA_VERSION, emptyState, validateState } from './state.js';
 import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js';
 import { loadState, writeState } from './storage.js';
@@ -476,23 +476,7 @@ function bind() {
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
       const bodyPages = chs.flatMap((c) => layoutBody(c.body || '　', c.title || '')
         .map((columns) => ({ columns, chapterTitle: c.title || '' })));
-      const lines = [{ text: work()?.title || '', size: 16, gap: 10 }];
-      if (colo.subtitle) lines.push({ text: colo.subtitle, size: 12.5, gap: 19 });
-      lines.push({ text: '' });
-      for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
-      const publishRows = (colo.publishRows || []).filter((r) => r.value);
-      if (publishRows.length) for (const row of publishRows) lines.push({ text: `${row.label}　${row.value}` });
-      else {
-        if (work()?.author) lines.push({ text: `著者　${work().author}` });
-        if (work()?.publisher) lines.push({ text: `発行　${work().publisher}` });
-      }
-      const contactRows = (colo.contactRows || []).filter((r) => r.value);
-      if (contactRows.length) for (const row of contactRows) lines.push({ text: `${row.label}　${row.value}` });
-      else if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
-      for (const [id, text] of NOTICE_PRESETS) if ((colo.notices || []).includes(id)) lines.push({ text, size: 9.5 });
-      for (const n of colo.notices || []) if (n && !NOTICE_PRESETS.some(([id]) => id === n)) lines.push({ text: n, size: 9.5 });
-      if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 9.5 });
-      for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 9.5 });
+      const lines = colophonLines(work());
       const tocLineCount = (c) => Math.max(1, Math.ceil([...(c.title || '（無題の章）')].length / 24));
       const tocGroups = [[]];
       for (const c of chs) {
