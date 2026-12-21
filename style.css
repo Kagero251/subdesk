@@ -1,6 +1,6 @@
 :root{--bg:#f4efe6;--surface:#fffdf8;--ink:#3d362c;--muted:#8a7f6d;--accent:#7a5c3e;--line:#ddd2bf;--danger:#a33}
 *{box-sizing:border-box}
-body{margin:0;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;background:var(--bg);color:var(--ink)}
+body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink)}
 header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--surface)}
 .brand{font-weight:700}.brand span{font-size:.75em;color:var(--muted);font-weight:400}
 button,.file-btn{font:inherit;font-size:.9em;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer}
