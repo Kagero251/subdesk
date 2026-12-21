@@ -419,10 +419,37 @@ function bind() {
     try { setSyncAppKey($('dropboxAppKey').value); await syncConnect(); }
     catch (err) { toast(err.message); }
   };
-  $('syncNowBtn').onclick = async () => {
+  $('syncUploadBtn').onclick = async () => {
     if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
-    const result = await downloadSyncIfNewer();
-    if (result === 'no-conflict') await uploadSync(true);
+    try {
+      const remote = await syncDownload();
+      const storedRev = localStorage.getItem('subdesk-sync-rev') || null;
+      if (remote && remote.rev !== storedRev) {
+        if (!confirm('Dropbox側がこの端末の知らない間に更新されています。この端末のデータで上書きしますか？')) return;
+        if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
+      }
+      syncReady = true;
+      await uploadSync(true);
+    } catch (err) { toast(err.message); }
+    renderSyncState();
+  };
+  $('syncDownloadBtn').onclick = async () => {
+    if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
+    try {
+      const remote = await syncDownload();
+      if (!remote) { toast('Dropbox側にデータがありません'); return; }
+      if (!confirm('Dropbox側のデータを取り込んで、この端末のデータを上書きしますか？')) return;
+      state = validateState(remote.data);
+      await writeState(state);
+      if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
+      if (remote.data.exportedAt) {
+        localStorage.setItem('subdesk-last-sync-at', remote.data.exportedAt);
+        localStorage.setItem('subdesk-local-changed-at', remote.data.exportedAt);
+      }
+      syncReady = true;
+      render();
+      toast('Dropboxから読み込みました');
+    } catch (err) { toast(err.message); }
     renderSyncState();
   };
   $('syncDisconnectBtn').onclick = () => { syncDisconnect(); renderSyncState(); toast('Dropboxの接続を切りました'); };
