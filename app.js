@@ -8,12 +8,18 @@ import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 let state = emptyState();
 let previewUrl = null;
+let previewWindow = null;
+function reservePreview() {
+  previewWindow = document.getElementById('pdfPreview')?.checked ? window.open('about:blank', '_blank') : null;
+}
 function showPdf(pdf, filename) {
   const blob = new Blob([pdf], { type: 'application/pdf' });
   if (!document.getElementById('pdfPreview')?.checked) { download(filename, blob); return; }
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
-  const opened = window.open(previewUrl, '_blank');
+  const opened = previewWindow && !previewWindow.closed ? previewWindow : null;
+  if (opened) opened.location.href = previewUrl;
+  previewWindow = null;
   if (!opened) {
     document.getElementById('previewFrame').src = previewUrl;
     const link = document.getElementById('previewDownload');
@@ -415,6 +421,7 @@ function bind() {
     toast('作品全体を書き出しました');
   };
   $('workPdfBtn').onclick = async () => {
+    reservePreview();
     const chs = workChapters();
     if (!chs.length) { toast('章がありません'); return; }
     toast('PDFを生成しています…');
@@ -468,9 +475,10 @@ function bind() {
       showPdf(pdf, `${work()?.title || '作品'}-全文.pdf`);
       toast('作品全体の縦書きPDFを出力しました');
       fontCache = null;
-    } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
+    } catch (err) { if (previewWindow) previewWindow.close(); previewWindow = null; toast(`PDF生成に失敗しました: ${err.message}`); }
   };
   $('pdfBtn').onclick = async () => {
+    reservePreview();
     if (!chapter()) return;
     toast('PDFを生成しています…');
     try {
@@ -481,7 +489,7 @@ function bind() {
       showPdf(pdf, `${work()?.title || '作品'}-${chapter().title || '章'}.pdf`);
       toast('縦書きPDFを出力しました');
       fontCache = null;
-    } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
+    } catch (err) { if (previewWindow) previewWindow.close(); previewWindow = null; toast(`PDF生成に失敗しました: ${err.message}`); }
   };
 }
 
