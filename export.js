@@ -1,4 +1,5 @@
 import { parseTtfCmap } from './vertical-pdf.js';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -30,8 +31,6 @@ export async function loadFont() {
   return fontCache;
 }
 export function releaseFont() { fontCache = null; }
-
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 // Build colophon lines for the whole-work PDF from a work's colophon settings.
 export function colophonLines(work) {
