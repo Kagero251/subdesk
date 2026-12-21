@@ -1,5 +1,5 @@
-const CACHE = 'subdesk-v1';
-const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'vertical-pdf.js', 'manifest.webmanifest', 'fonts/GenEiKoburiMin6-R.ttf'];
+const CACHE = 'subdesk-v2';
+const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'vertical-pdf.js', 'manifest.webmanifest', 'GenEiKoburiMin6-R.ttf'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

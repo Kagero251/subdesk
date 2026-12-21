@@ -136,7 +136,8 @@ async function deflateBytes(bytes) {
 let fontCache = null;
 async function loadFont() {
   if (fontCache) return fontCache;
-  const res = await fetch('fonts/GenEiKoburiMin6-R.ttf');
+  let res = await fetch('fonts/GenEiKoburiMin6-R.ttf');
+    if (!res.ok) res = await fetch('GenEiKoburiMin6-R.ttf');
   const fontBytes = new Uint8Array(await res.arrayBuffer());
   fontCache = { fontBytes, font: parseTtfCmap(fontBytes), fontStream: await deflateBytes(fontBytes) };
   return fontCache;
