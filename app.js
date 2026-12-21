@@ -193,12 +193,13 @@ function render() {
   $('characterList').innerHTML = characterNames.map((name) =>
     `<button class="item ${name === state.currentCharacter ? 'selected' : ''}" data-character="${esc(name)}"><span>${esc(name)}</span></button>`).join('') || '<p class="muted">キャラクターはまだありません</p>';
   const related = workRelations.filter((r) => r.fromName === state.currentCharacter || r.toName === state.currentCharacter);
-  const characterOptions = characterNames.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+  const noteCharacterNames = state.notes.filter((n) => (state.currentWorkId === 0 ? n.workId == null : n.workId === state.currentWorkId) && n.category === 'character').map((n) => n.title).filter(Boolean);
+  const characterOptions = noteCharacterNames.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
   for (const id of ['relationFrom', 'relationTo']) {
     const sel = $(id);
     const current = sel.value;
     sel.innerHTML = characterOptions;
-    if (characterNames.includes(current)) sel.value = current;
+    if (noteCharacterNames.includes(current)) sel.value = current;
   }
   $('relationDetail').innerHTML = state.currentCharacter
     ? `<p class="muted">${esc(state.currentCharacter)}の相関</p>` + (related.map((r) => {
