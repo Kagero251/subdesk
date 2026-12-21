@@ -49,9 +49,10 @@ window.addEventListener('pagehide', () => flushSave());
 
 // ---------- helpers ----------
 export function countChars(text) {
-  return [...String(text ?? '').replace(/｜([^《]+)《[^》]*》/g, '$1')
-    .replace(/([一-鿿々]+)《[^》]*》/g, '$1')
-    .replace(/《《([^》]+)》》/g, '$1')].filter((c) => c !== '\n').length;
+  return [...String(text ?? '').replace(/[｜|]([^《<]+)[《<][^》>]*[》>]/g, '$1')
+    .replace(/([一-鿿々]+)[《<][^》>]*[》>]/g, '$1')
+    .replace(/《《([^》]+)》》/g, '$1')
+    .replace(/<<([^>]+)>>/g, '$1')].filter((c) => c !== '\n').length;
 }
 function download(name, blob) {
   const a = document.createElement('a');

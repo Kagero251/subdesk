@@ -90,16 +90,19 @@ export function parseMarkup(text) {
   let i = 0;
   const chars = [...text];
   while (i < chars.length) {
-    if (chars[i] === '《' && chars[i+1] === '《') {
-      const end = chars.indexOf('》', i + 2);
-      if (end > i && chars[end+1] === '》') {
+    if ((chars[i] === '《' && chars[i+1] === '《') || (chars[i] === '<' && chars[i+1] === '<')) {
+      const close = chars[i] === '《' ? '》' : '>';
+      const end = chars.indexOf(close, i + 2);
+      if (end > i && chars[end+1] === close) {
         tokens.push({ bouten: chars.slice(i + 2, end) });
         i = end + 2; continue;
       }
     }
-    if (chars[i] === '｜') {
-      const open = chars.indexOf('《', i + 1);
-      const close = open >= 0 ? chars.indexOf('》', open + 1) : -1;
+    if (chars[i] === '｜' || chars[i] === '|') {
+      const openIdx = [chars.indexOf('《', i + 1), chars.indexOf('<', i + 1)].filter((v) => v >= 0);
+      const open = openIdx.length ? Math.min(...openIdx) : -1;
+      const closeChar = open >= 0 && chars[open] === '<' ? '>' : '》';
+      const close = open >= 0 ? chars.indexOf(closeChar, open + 1) : -1;
       if (open > i && close > open) {
         tokens.push({ ruby: { base: chars.slice(i + 1, open), ruby: chars.slice(open + 1, close) } });
         i = close + 1; continue;
@@ -109,8 +112,8 @@ export function parseMarkup(text) {
     if (/[一-鿿々]/.test(chars[i])) {
       let j = i;
       while (j < chars.length && /[一-鿿々]/.test(chars[j])) j++;
-      if (chars[j] === '《' && chars[j+1] !== '《') {
-        const close = chars.indexOf('》', j + 1);
+      if (((chars[j] === '《' && chars[j+1] !== '《') || (chars[j] === '<' && chars[j+1] !== '<'))) {
+        const close = chars.indexOf(chars[j] === '<' ? '>' : '》', j + 1);
         if (close > j) {
           tokens.push({ ruby: { base: chars.slice(i, j), ruby: chars.slice(j + 1, close) } });
           i = close + 1; continue;
@@ -338,7 +341,16 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         if (cell.title) {
           const titleSize = 12, titleAdvance = 12;
           const yTop = topY - 2 * advance - ri * titleAdvance;
-          cmds.push(glyphCmd(cell.ch, x - titleSize / 2, yTop - titleSize * 0.82, titleSize));
+          if (ROTATE.has(cell.ch) || /[A-Za-z0-9]/.test(cell.ch)) {
+            cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? titleSize * 0.16 : 0), yTop - titleAdvance / 2 + titleSize * (cell.ch === '「' ? -0.14 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), titleSize, true));
+          } else {
+            let tdx = -titleSize / 2, tdy = -titleSize * 0.82;
+            if (PUNCT.has(cell.ch)) { tdx += titleSize * 0.58; tdy += titleSize * 0.59; }
+            if (UPRIGHT_SYMBOL.has(cell.ch)) tdy += titleSize * 0.06;
+            if (DOWN_SYMBOL.has(cell.ch)) tdy -= titleSize * 0.08;
+            if (SMALL.has(cell.ch)) { tdx += titleSize * 0.05; tdy += titleSize * 0.17; }
+            cmds.push(glyphCmd(cell.ch, x + tdx, yTop + tdy, titleSize));
+          }
           return;
         }
         const yTop = topY - ri * advance;
@@ -363,9 +375,14 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
           const centerY = yTop - (baseLen * advance) / 2;
           const startRubyY = centerY + (rubyLen * rubyAdvance) / 2;
           cell.ruby.forEach((rch, rj) => {
-            let rdx = bodySize * 0.48, rdy = -rubySize * 0.82 + bodySize * 0.06;
-            if (SMALL.has(rch)) { rdx += rubySize * 0.05; rdy += rubySize * 0.17; }
-            cmds.push(glyphCmd(rch, x + rdx, startRubyY - rj * rubyAdvance + rdy, rubySize));
+            if (ROTATE.has(rch) || /[A-Za-z0-9]/.test(rch)) {
+              cmds.push(glyphCmd(rch, x + bodySize * 0.48 + rubySize / 2, startRubyY - rj * rubyAdvance - rubyAdvance / 2 + rubySize * 0.06, rubySize, true));
+            } else {
+              let rdx = bodySize * 0.48, rdy = -rubySize * 0.82 + bodySize * 0.06;
+              if (PUNCT.has(rch)) { rdx += rubySize * 0.58; rdy += rubySize * 0.59; }
+              if (SMALL.has(rch)) { rdx += rubySize * 0.05; rdy += rubySize * 0.17; }
+              cmds.push(glyphCmd(rch, x + rdx, startRubyY - rj * rubyAdvance + rdy, rubySize));
+            }
           });
         }
       });
