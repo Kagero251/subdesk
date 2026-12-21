@@ -42,18 +42,59 @@ async function loadState() {
   });
 }
 let saveTimer = null;
+let saveQueue = Promise.resolve();
+let dbBlocked = false;
+async function writeState() {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(state, 'main');
+    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('保存が中断されました'));
+  });
+  db.close();
+}
+function flushSave() {
+  if (dbBlocked) return Promise.resolve();
+  clearTimeout(saveTimer); saveTimer = null;
+  saveQueue = saveQueue.then(writeState).then(() => {
+    const t = new Date();
+    $('saveState').textContent = `保存済み ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
+  }).catch((err) => {
+    $('saveState').textContent = '保存に失敗しました';
+    toast(`保存に失敗しました: ${err.message}。JSON書き出しで退避してください`);
+  });
+  return saveQueue;
+}
 function save() {
-  $('saveState').textContent = '保存中…';
+  if (dbBlocked) { $('saveState').textContent = '保存できません'; return; }
+  $('saveState').textContent = '未保存…';
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const db = await openDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(state, 'main');
-      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-    });
-    $('saveState').textContent = '保存済み';
-  }, 300);
+  saveTimer = setTimeout(flushSave, 300);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+window.addEventListener('pagehide', () => flushSave());
+
+// ---------- backup validation ----------
+function validateState(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('形式が違います');
+  // Accept both the wrapped form {schemaVersion, exportedAt, state} and the legacy flat form.
+  const st = (data.state && typeof data.state === 'object') ? data.state : data;
+  for (const version of [data.schemaVersion, st.schemaVersion]) {
+    if (version !== undefined && version !== SCHEMA_VERSION) throw new Error(`未対応の版です（schemaVersion: ${version}）`);
+  }
+  for (const key of ['works','chapters','notes','timeline','relations','progress']) {
+    if (!Array.isArray(st[key])) throw new Error(`${key} がありません`);
+    for (const item of st[key]) {
+      if (!item || typeof item !== 'object' || typeof item.id !== 'number') throw new Error(`${key} の項目が不正です`);
+    }
+  }
+  const workIds = new Set(st.works.map((w) => w.id));
+  for (const c of st.chapters) if (!workIds.has(c.workId)) throw new Error('章の作品参照が不正です');
+  for (const n of st.notes) if (n.workId != null && !workIds.has(n.workId)) throw new Error('メモの作品参照が不正です');
+  const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
+  const nextId = (typeof st.nextId === 'number' && st.nextId > maxId) ? st.nextId : maxId + 1;
+  return { ...emptyState(), ...st, schemaVersion: SCHEMA_VERSION, nextId };
 }
 
 // ---------- helpers ----------
@@ -230,7 +271,7 @@ function bind() {
     $('progressText').value = ''; save(); render();
   };
   $('exportBtn').onclick = () => {
-    const data = { ...state, exportedAt: now() };
+    const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
       new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     toast('全データを書き出しました');
@@ -240,9 +281,9 @@ function bind() {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      if (!Array.isArray(data.works) || !Array.isArray(data.chapters)) throw new Error('形式が違います');
+      const validated = validateState(data);
       if (!confirm('読み込むと現在のデータを置き換えます。よろしいですか？')) return;
-      state = { ...emptyState(), ...data };
+      state = validated;
       save(); render(); toast('読み込みました');
     } catch (err) { toast(`読み込めませんでした: ${err.message}`); }
     e.target.value = '';
@@ -269,8 +310,20 @@ function bind() {
 
 async function init() {
   bind();
-  const saved = await loadState().catch(() => null);
-  if (saved && Array.isArray(saved.works)) state = { ...emptyState(), ...saved };
+  let saved = null;
+  try {
+    saved = await loadState();
+  } catch (err) {
+    dbBlocked = true;
+    $('saveState').textContent = '保存データを読み込めませんでした';
+    toast(`保存データを読み込めませんでした: ${err.message}。上書きを避けるため編集と保存を止めています。バックアップJSONの読み込みで復元できます`);
+    render();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    return;
+  }
+  if (saved) {
+    try { state = validateState(saved); } catch { state = { ...emptyState(), ...saved }; }
+  }
   if (!state.works.length) {
     newWork('はじめの作品');
     if (chapter()) chapter().body = '　ここに本文を書きます。｜黄昏《たそがれ》のルビや《《傍点》》も使えます。';
