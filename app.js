@@ -196,7 +196,7 @@ function render() {
   $('relationDetail').innerHTML = state.currentCharacter
     ? `<p class="muted">${esc(state.currentCharacter)}の相関</p>` + (related.map((r) => {
         const other = r.fromName === state.currentCharacter ? r.toName : r.fromName;
-        return `<div class="item"><span>${esc(other || '')}</span><span>${esc(r.label || r.text || '')}</span><button data-del="relations:${r.id}">削除</button></div>`;
+        return `<div class="item"><span class="relation-name">${esc(other || '')}</span><span>${esc(r.label || r.text || '')}</span><button data-del="relations:${r.id}">削除</button></div>`;
       }).join('') || '<p class="muted">関わりのあるキャラクターはまだありません</p>')
     : '';
   const workProgress = state.progress.filter((pr) => state.currentWorkId === 0 ? pr.workId == null : pr.workId === state.currentWorkId);
