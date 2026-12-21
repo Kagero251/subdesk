@@ -1,4 +1,4 @@
-const CACHE = 'subdesk-v30';
+const CACHE = 'subdesk-v31';
 const CACHE_PREFIX = 'subdesk-';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'vertical-pdf.js', 'manifest.webmanifest', 'GenEiKoburiMin6-R.ttf'];
 self.addEventListener('install', (e) => {
