@@ -341,6 +341,29 @@ function bind() {
     download(`${work()?.title || '作品'}-${chapter().title || '章'}.txt`,
       new Blob([`${chapter().title}\n\n${chapter().body}\n`], { type: 'text/plain;charset=utf-8' }));
   };
+  const workChapters = () => state.chapters
+    .filter((c) => state.currentWorkId === 0 ? c.workId == null : c.workId === state.currentWorkId)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  $('workTxtBtn').onclick = () => {
+    const chs = workChapters();
+    if (!chs.length) { toast('章がありません'); return; }
+    const text = `${work()?.title || '作品'}\n\n` + chs.map((c) => `${c.title || '（無題の章）'}\n\n${c.body || ''}`).join('\n\n\n') + '\n';
+    download(`${work()?.title || '作品'}-全文.txt`, new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    toast('作品全体を書き出しました');
+  };
+  $('workPdfBtn').onclick = async () => {
+    const chs = workChapters();
+    if (!chs.length) { toast('章がありません'); return; }
+    toast('PDFを生成しています…');
+    try {
+      const { fontBytes, font, fontStream } = await loadFont();
+      const pages = chs.flatMap((c) => layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' })
+        .map((columns) => ({ columns, chapterTitle: c.title || '' })));
+      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '' });
+      download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
+      toast('作品全体の縦書きPDFを出力しました');
+    } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
+  };
   $('pdfBtn').onclick = async () => {
     if (!chapter()) return;
     toast('PDFを生成しています…');

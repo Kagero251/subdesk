@@ -42,9 +42,21 @@
     </div>
     <textarea id="chapterBody" placeholder="本文を書く"></textarea>
     <div class="row output-row">
-      <button id="txtBtn" type="button">TXT出力</button>
-      <button id="pdfBtn" type="button">縦書きPDF</button>
+      <button id="txtBtn" type="button">章TXT</button>
+      <button id="pdfBtn" type="button">章PDF</button>
+      <button id="workTxtBtn" type="button">作品全体TXT</button>
+      <button id="workPdfBtn" type="button">作品全体PDF</button>
     </div>
+    <p class="muted">注意書き・奥付け</p>
+      <div class="row">
+        <input id="colophonSubtitle" type="text" placeholder="副題">
+        <input id="colophonAuthor" type="text" placeholder="著者">
+      </div>
+      <div class="row">
+        <input id="colophonPublisher" type="text" placeholder="発行">
+        <input id="colophonContact" type="text" placeholder="連絡先">
+      </div>
+      <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
   </section>
   <section id="tab-info" class="tab">
     <nav class="subtabs">
@@ -92,17 +104,8 @@
         </select>
         <input id="chapterMemo" type="text" placeholder="章メモ">
       </div>
-      <p class="muted">作品メモ・奥付け</p>
+      <p class="muted">作品メモ</p>
       <textarea id="workMemo" class="small" placeholder="作品メモ"></textarea>
-      <div class="row">
-        <input id="colophonSubtitle" type="text" placeholder="副題">
-        <input id="colophonAuthor" type="text" placeholder="著者">
-      </div>
-      <div class="row">
-        <input id="colophonPublisher" type="text" placeholder="発行">
-        <input id="colophonContact" type="text" placeholder="連絡先">
-      </div>
-      <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
     </div>
     <div id="sub-progress" class="sub">
       <div class="row"><input id="progressText" type="text" placeholder="今日の進捗"><button id="addProgressBtn" type="button">記録</button></div>

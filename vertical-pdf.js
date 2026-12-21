@@ -182,14 +182,16 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     const e = x - cy * sc, f = y + cx * sc;
     return `BT /F1 ${size} Tf 0 -1 1 0 ${e.toFixed(2)} ${f.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
   };
-  const contents = pages.map((page, pi) => {
+  const contents = pages.map((pageEntry, pi) => {
+    const page = Array.isArray(pageEntry) ? pageEntry : pageEntry.columns;
+    const pageChapterTitle = Array.isArray(pageEntry) ? chapterTitle : (pageEntry.chapterTitle ?? chapterTitle);
     const cmds = [];
     const odd = pi % 2 === 0;
     // Header in the top margin: baseline 12mm from the paper edge, fore-edge side.
     // Odd pages: fore-edge is left. Even pages: fore-edge is right.
     const headSize = 7.5;
     const headY = pageH - 12 * MM;
-    const head = odd ? chapterTitle : workTitle;
+    const head = odd ? pageChapterTitle : workTitle;
     const folio = String(pi + 1);
     const folioCenterX = odd ? 17 * MM : pageW - 17 * MM;
     const textWidth = (t, size) => [...t].reduce((a, ch) => a + (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size, 0);
