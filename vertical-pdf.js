@@ -282,7 +282,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         }
         let y = 54 * MM;
         const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
-        rule(y + 26); y -= 6;
+        rule(y + 36); y -= 6;
         for (const row of rows) {
           if (row.text) drawHorizontal(row.text, left, y, row.size);
           y -= row.gap;
