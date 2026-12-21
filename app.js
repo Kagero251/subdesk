@@ -90,7 +90,7 @@ function validateState(data) {
     }
   }
   const workIds = new Set(st.works.map((w) => w.id));
-  for (const c of st.chapters) if (!workIds.has(c.workId)) throw new Error('章の作品参照が不正です');
+  for (const c of st.chapters) if (c.workId != null && !workIds.has(c.workId)) throw new Error('章の作品参照が不正です');
   for (const n of st.notes) if (n.workId != null && !workIds.has(n.workId)) throw new Error('メモの作品参照が不正です');
   const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
   const nextId = (typeof st.nextId === 'number' && st.nextId > maxId) ? st.nextId : maxId + 1;
