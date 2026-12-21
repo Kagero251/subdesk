@@ -28,4 +28,4 @@ textarea.small{min-height:22vh}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#3d362c;color:#fff;padding:9px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s;font-size:.9em}
 #toast.show{opacity:1;transform:translateX(-50%)}
 
-.relation-name{background:var(--surface);font-weight:700;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;padding:6px 12px}
+.relation-name{font-size:.9em;font-weight:700;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
