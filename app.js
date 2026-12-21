@@ -1,4 +1,4 @@
-import { parseTtfCmap, layoutVertical, layoutHorizontal, buildVerticalPdf } from './vertical-pdf.js';
+import { parseTtfCmap, layoutVertical, buildVerticalPdf } from './vertical-pdf.js';
 import { SCHEMA_VERSION, emptyState, validateState } from './state.js';
 import { loadState, writeState } from './storage.js';
 import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
@@ -6,10 +6,10 @@ import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js';
 
 
 let state = emptyState();
-const layoutBody = (body, title) => document.getElementById('horizontalPdf')?.checked
-  ? layoutHorizontal(body, { charsPerLine: 24, linesPerPage: 20, chapterTitle: title })
+const pageSize = () => document.getElementById('pageSize')?.value || 'A6';
+const layoutBody = (body, title) => pageSize() === 'B6'
+  ? layoutVertical(body, { charsPerColumn: 50, columnsPerPage: 20, chapterTitle: title })
   : layoutVertical(body, { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: title });
-const pdfOrientation = () => document.getElementById('horizontalPdf')?.checked ? 'horizontal' : 'vertical';
 const $ = (id) => document.getElementById(id);
 const now = () => new Date().toISOString();
 const uid = () => state.nextId++;
@@ -393,9 +393,9 @@ function bind() {
         entryIndex += group.length;
       }
       const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
-      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', orientation: pdfOrientation() });
+      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', pageSize: pageSize() });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
-      toast(pdfOrientation() === 'horizontal' ? '作品全体の横書きPDFを出力しました' : '作品全体の縦書きPDFを出力しました');
+      toast('作品全体の縦書きPDFを出力しました');
       fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
@@ -406,10 +406,10 @@ function bind() {
       const { fontBytes, font, fontStream } = await loadFont();
       const pages = layoutBody(chapter().body || '　', chapter().title || '');
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
-        chapterTitle: chapter().title || '', workTitle: work()?.title || '', orientation: pdfOrientation() });
+        chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
       download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`,
         new Blob([pdf], { type: 'application/pdf' }));
-      toast(pdfOrientation() === 'horizontal' ? '横書きPDFを出力しました' : '縦書きPDFを出力しました');
+      toast('縦書きPDFを出力しました');
       fontCache = null;
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };

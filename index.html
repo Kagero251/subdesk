@@ -6,7 +6,7 @@
 <title>サブデスク（独立版・試作）</title>
 <meta name="theme-color" content="#f4efe6">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=45">
+<link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
 <header>
@@ -46,7 +46,7 @@
       <button id="pdfBtn" type="button">章PDF</button>
       <button id="workTxtBtn" type="button">作品全体TXT</button>
       <button id="workPdfBtn" type="button">作品全体PDF</button>
-      <label><input type="checkbox" id="horizontalPdf"> 横書きPDF</label>
+      <label>判型 <select id="pageSize"><option value="A6">A6</option><option value="B6">B6</option></select></label>
     </div>
     <p class="muted">注意書き・奥付け</p>
     <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
@@ -119,6 +119,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=45"></script>
+<script type="module" src="app.js?v=46"></script>
 </body>
 </html>

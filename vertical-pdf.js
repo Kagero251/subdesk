@@ -162,32 +162,8 @@ export function layoutVertical(text, opts) {
   return pages;
 }
 
-export function layoutHorizontal(text, opts = {}) {
-  const { charsPerLine = 24, linesPerPage = 24, chapterTitle = '' } = opts;
-  const pages = [];
-  let page = [], line = [];
-  const pushLine = () => { page.push(line); line = []; if (page.length >= linesPerPage) { pages.push(page); page = []; } };
-  if (chapterTitle) {
-    const chars = [...chapterTitle];
-    for (let i = 0; i < chars.length; i += 18) page.push(chars.slice(i, i + 18).map((ch) => ({ ch, title: true })));
-    page.push([{ ch: null }]);
-  }
-  for (const para of text.split('\n')) {
-    if (para === '') { if (line.length) pushLine(); page.push([{ ch: null }]); if (page.length >= linesPerPage) { pages.push(page); page = []; } continue; }
-    const cells = parseMarkup(para).flatMap(tokenCells);
-    for (const cell of cells) {
-      if (line.length >= charsPerLine && (!NO_START.has(cell.ch) || line.length >= charsPerLine + 2)) pushLine();
-      line.push(cell);
-    }
-    pushLine();
-  }
-  if (line.length) pushLine();
-  if (page.length) pages.push(page);
-  return pages.length ? pages : [[[]]];
-}
-
-export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, orientation = 'vertical' }) {
-  const pageW = 111 * MM, pageH = 154 * MM;
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6' }) {
+  const pageW = (pageSize === 'B6' ? 134 : 111) * MM, pageH = (pageSize === 'B6' ? 188 : 154) * MM;
   const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
   const bodySize = 9, advance = 9, pitch = 14;
   const topY = pageH - 16.8 * MM;
@@ -233,28 +209,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
       // Hidden folio at the gutter-side lower corner.
       const hiddenX = odd ? pageW - 3 * MM - 0.7 * MM - textWidth(folio, 7) : 3 * MM + 0.7 * MM;
       drawHorizontal(folio, hiddenX, 3 * MM + 5 * MM, 7);
-      if (pageEntry.type === 'notice' && pageEntry.text && orientation === 'horizontal') {
-        const lines = pageEntry.text.split('\n');
-        const lineCells = lines.map((l) => parseMarkup(l).flatMap(tokenCells));
-        const fs = 9, fa = 9, fp = 14;
-        const startY = pageH / 2 + ((lines.length - 1) * fp) / 2;
-        lineCells.forEach((cells, li) => {
-          const startX = pageW / 2 - (cells.length * fa) / 2;
-          const y = startY - li * fp;
-          cells.forEach((cell, ci) => {
-            if (!cell.ch || cell.ch === ' ' || cell.ch === '　') return;
-            const x = startX + ci * fa;
-            cmds.push(glyphCmd(cell.ch, x, y - fs * 0.82, fs));
-            if (cell.bouten) cmds.push(glyphCmd('・', x + fs * 0.2, y + fs * 0.25, fs * 0.6));
-            if (cell.ruby) {
-              const rs = fs / 2, ra = fa / 2;
-              const centerX = x + (cell.rubyBaseLen * fa) / 2;
-              const rubyStartX = centerX - (cell.ruby.length * ra) / 2;
-              cell.ruby.forEach((rch, rj) => cmds.push(glyphCmd(rch, rubyStartX + rj * ra, y + fs * 0.18, rs)));
-            }
-          });
-        });
-      } else if (pageEntry.type === 'notice' && pageEntry.text) {
+      if (pageEntry.type === 'notice' && pageEntry.text) {
         const lines = pageEntry.text.split('\n');
         const lineCells = lines.map((l) => parseMarkup(l).flatMap(tokenCells));
         const size = 9, adv = 9, linePitch = 14;
@@ -369,32 +324,9 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
       if (odd) drawHorizontal(head, folioCenterX + 6 * MM, headY, headSize);
       else drawHorizontal(head, folioCenterX - 6 * MM - textWidth(head, headSize), headY, headSize);
     }
-    if (orientation === 'horizontal') {
-      const leftX = 19 * MM;
-      page.forEach((lineCells, li) => {
-        const yTop = topY - li * 18;
-        lineCells.forEach((cell, ci) => {
-          if (!cell.ch) return;
-          if (cell.title) {
-            cmds.push(glyphCmd(cell.ch, leftX + ci * 12, yTop - 12 * 0.82, 12));
-            return;
-          }
-          const x = leftX + ci * advance;
-          cmds.push(glyphCmd(cell.ch, x, yTop - bodySize * 0.82, bodySize));
-          if (cell.bouten) cmds.push(glyphCmd('・', x + bodySize * 0.2, yTop + bodySize * 0.25, bodySize * 0.6));
-          if (cell.ruby) {
-            const rs = bodySize / 2, ra = advance / 2;
-            const centerX = x + (cell.rubyBaseLen * advance) / 2;
-            const rubyStartX = centerX - (cell.ruby.length * ra) / 2;
-            cell.ruby.forEach((rch, rj) => cmds.push(glyphCmd(rch, rubyStartX + rj * ra, yTop + bodySize * 0.18, rs)));
-          }
-        });
-      });
-      return cmds.join('\n');
-    }
     // Text block anchored so the fore-edge margin (16mm) is exact;
     // any pitch remainder falls on the gutter side.
-    const cols = 15;
+    const cols = pageSize === 'B6' ? 20 : 15;
     const blockSpan = (cols - 1) * pitch;
     const firstColX = odd
       ? 16 * MM + bodySize / 2 + blockSpan
