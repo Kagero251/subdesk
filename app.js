@@ -13,10 +13,13 @@ function showPdf(pdf, filename) {
   if (!document.getElementById('pdfPreview')?.checked) { download(filename, blob); return; }
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(blob);
-  document.getElementById('previewFrame').src = previewUrl;
-  const link = document.getElementById('previewDownload');
-  link.href = previewUrl; link.download = filename;
-  document.getElementById('previewModal').hidden = false;
+  const opened = window.open(previewUrl, '_blank');
+  if (!opened) {
+    document.getElementById('previewFrame').src = previewUrl;
+    const link = document.getElementById('previewDownload');
+    link.href = previewUrl; link.download = filename;
+    document.getElementById('previewModal').hidden = false;
+  }
 }
 const pageSize = () => document.getElementById('pageSize')?.value || 'A6';
 const layoutBody = (body, title) => pageSize() === 'B6'
