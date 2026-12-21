@@ -223,6 +223,32 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
           });
         });
       }
+      if (pageEntry.type === 'toc') {
+        const left = 19 * MM, right = pageW - 19 * MM;
+        const width = Math.min(right - left, 74 * MM);
+        const x0 = left;
+        let y = 38 * MM;
+        const rule = (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
+        if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + 22, 15); }
+        rule(y + 14); y -= 4;
+        drawHorizontal('目　次', x0, y, 11); y -= 18;
+        for (const entry of pageEntry.entries || []) {
+          const size = 9;
+          const pageText = String(entry.page);
+          const titleWidth = width - textWidth(pageText, size) - 14;
+          let title = entry.title;
+          while (title && textWidth(title, size) > titleWidth) title = title.slice(0, -1);
+          drawHorizontal(title, x0, y, size);
+          const dotsStart = x0 + textWidth(title, size) + 4;
+          const dotsEnd = x0 + width - textWidth(pageText, size) - 4;
+          let dots = '';
+          while (dotsStart + textWidth(dots + '…', size) < dotsEnd) dots += '…';
+          if (dots) drawHorizontal(dots, dotsStart, y, size);
+          drawHorizontal(pageText, x0 + width - textWidth(pageText, size), y, size);
+          y -= 15;
+        }
+        rule(y + 6);
+      }
       if (pageEntry.type === 'colophon') {
         const left = 16 * MM + 3 * MM, right = pageW - 16 * MM - 3 * MM;
         const width = right - left;

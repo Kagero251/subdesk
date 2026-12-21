@@ -404,7 +404,20 @@ function bind() {
       else if (work()?.contact) lines.push({ text: `連絡先　${work().contact}` });
       for (const n of colo.notices || []) if (n) lines.push({ text: n, size: 7.5 });
       if (colo.freeNotice) lines.push({ text: colo.freeNotice, size: 7.5 });
-      const pages = [...front, ...bodyPages, { type: 'colophon', lines }];
+      const perTocPage = 16;
+      const tocCount = Math.max(1, Math.ceil(chs.length / perTocPage));
+      let cursor = front.length + tocCount;
+      const entries = chs.map((c) => {
+        const count = layoutVertical(c.body || '　', { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: c.title || '' }).length;
+        const entry = { title: c.title || '（無題の章）', page: cursor + 1 };
+        cursor += count;
+        return entry;
+      });
+      const tocPages = [];
+      for (let i = 0; i < tocCount; i++) {
+        tocPages.push({ type: 'toc', workTitle: i === 0 ? (work()?.title || '') : '', entries: entries.slice(i * perTocPage, (i + 1) * perTocPage) });
+      }
+      const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '' });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('作品全体の縦書きPDFを出力しました');
