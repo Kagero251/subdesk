@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=87';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=87';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=87';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=87';
-import { loadState, writeState } from './storage.js?v=87';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=87';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=100';
+import { download, loadFont, releaseFont, colophonLines } from './export.js?v=100';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=100';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=100';
+import { loadState, writeState } from './storage.js?v=100';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=100';
 
 
 
