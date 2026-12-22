@@ -1,5 +1,5 @@
-// Minimal vertical-PDF prototype for the standalone Subdesk.
-// Embeds the full TTF (no subsetting) as a Type0/CIDFontType2 font.
+// Vertical-PDF builder for the standalone Subdesk.
+// Embeds the TTF (subset to the used glyphs) as a Type0/CIDFontType2 font.
 const MM = 72 / 25.4;
 
 export function parseTtfCmap(bytes) {
@@ -546,7 +546,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const bbox = [0, -200, 1000, 900];
   const objs = new Map();
   objs.set(catalogId, pdfx
-    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (JapanColor2001Uncoated) /RegistryName (http://www.color.org) /Info (Japan Color 2001 Uncoated) /DestOutputProfile ${iccId} 0 R >>] >>`
+    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (JapanColor2001Uncoated) /OutputCondition (Japan Color 2001 Uncoated) /RegistryName (http://www.color.org) /Info (Japan Color 2001 Uncoated) /DestOutputProfile ${iccId} 0 R >>] >>`
     : `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   if (pdfx) {
     // Embed the real profile unaltered (only Flate-compressed as a stream).
@@ -637,7 +637,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   return out;
 }
 
-// ---------- font subsetting (prototype) ----------
+// ---------- font subsetting ----------
 // Build a subset TTF keeping the original glyph IDs: glyphs that are not
 // used become empty (zero-length in loca), used glyphs keep their exact
 // outlines, and composite components are pulled in by closure. Keeping the
