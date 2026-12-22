@@ -1,5 +1,5 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=114';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=114';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=115';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=115';
 
 export function download(name, blob) {
   const a = document.createElement('a');

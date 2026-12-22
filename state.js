@@ -6,7 +6,7 @@ export const emptyState = () => ({
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   splitPdfAtBlank: false,
   pdfxExport: false,
-  subsetFont: false,
+  subsetFont: true,
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
@@ -52,7 +52,7 @@ export function validateState(data) {
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
   const pdfxExport = st.pdfxExport === undefined ? false : st.pdfxExport;
   if (typeof pdfxExport !== 'boolean') throw new Error('PDF/X-1aの設定が不正です');
-  const subsetFont = st.subsetFont === undefined ? false : st.subsetFont;
+  const subsetFont = st.subsetFont === undefined ? true : st.subsetFont;
   if (typeof subsetFont !== 'boolean') throw new Error('フォントサブセットの設定が不正です');
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');

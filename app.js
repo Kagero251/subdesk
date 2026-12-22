@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=114';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes } from './export.js?v=114';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=114';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=114';
-import { loadState, writeState } from './storage.js?v=114';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=114';
+import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=115';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes } from './export.js?v=115';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=115';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=115';
+import { loadState, writeState } from './storage.js?v=115';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=115';
 
 
 
@@ -87,7 +87,7 @@ const localHasData = () => {
   if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
-  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport || state.subsetFont) return true;
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport) return true;
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
@@ -278,7 +278,6 @@ function render() {
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
   $('pdfxExport').checked = !!state.pdfxExport;
-  $('subsetFont').checked = !!state.subsetFont;
   const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
@@ -385,7 +384,7 @@ async function downloadPdf(pages, baseName, buildOpts) {
   if (!segments.length) throw new Error('出力するページがありません');
   for (let i = 0; i < segments.length; i++) {
     let opts = { ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset, pdfx: !!state.pdfxExport };
-    if (state.subsetFont) {
+    if (true) {
       // First pass only to learn which glyphs are used, then subset the
       // font and deflate it (CompressionStream is async), then rebuild.
       // Glyph IDs are preserved by the subset, so the second build draws
@@ -462,7 +461,6 @@ function bind() {
   $('blankPageBtn').onclick = () => insertCommandLine('[[白紙]]');
   $('splitPdfAtBlank').onchange = (e) => { state.splitPdfAtBlank = e.target.checked; save(); };
   $('pdfxExport').onchange = (e) => { state.pdfxExport = e.target.checked; save(); };
-  $('subsetFont').onchange = (e) => { state.subsetFont = e.target.checked; save(); };
   $('illustrationBtn').onclick = () => {
     const imgs = state.images || [];
     if (!imgs.length) { toast('先に下の挿絵欄からPNGを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
