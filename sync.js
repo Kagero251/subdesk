@@ -2,6 +2,7 @@
 const KEY_APP = 'subdesk-dropbox-app-key';
 const KEY_TOKEN = 'subdesk-dropbox-token';
 const KEY_VERIFIER = 'subdesk-dropbox-verifier';
+const KEY_STATE = 'subdesk-dropbox-state';
 const PATH = '/subdesk-data.json';
 
 export const syncAppKey = () => localStorage.getItem(KEY_APP) || '';
@@ -17,6 +18,8 @@ export async function syncConnect() {
   if (!appKey) throw new Error('DropboxのApp keyを入力してください');
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)).buffer);
   localStorage.setItem(KEY_VERIFIER, verifier);
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)).buffer);
+  localStorage.setItem(KEY_STATE, state);
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const params = new URLSearchParams({
     client_id: appKey,
@@ -25,13 +28,21 @@ export async function syncConnect() {
     code_challenge_method: 'S256',
     redirect_uri: location.origin + location.pathname,
     token_access_type: 'offline',
+    state,
   });
   location.href = `https://www.dropbox.com/oauth2/authorize?${params}`;
 }
 
 export async function syncHandleRedirect() {
-  const code = new URLSearchParams(location.search).get('code');
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
   if (!code) return false;
+  if (!params.get('state') || params.get('state') !== localStorage.getItem(KEY_STATE)) {
+    history.replaceState(null, '', location.pathname);
+    localStorage.removeItem(KEY_STATE);
+    throw new Error('Dropbox接続の確認に失敗しました。もう一度接続してください');
+  }
+  localStorage.removeItem(KEY_STATE);
   history.replaceState(null, '', location.pathname);
   const body = new URLSearchParams({
     code,
@@ -98,7 +109,12 @@ export async function syncUpload(data, rev) {
     },
     body: JSON.stringify(data),
   });
-  if (res.status === 409) throw new Error('Dropbox側が別の端末で更新されています。「今すぐ同期」で取り込んでから編集してください');
+  if (res.status === 409) {
+    // The file may have been deleted on Dropbox while this device kept an
+    // old revision. Only recreate when the file is really gone.
+    if (rev && await syncDownload() === null) return syncUpload(data, null);
+    throw new Error('Dropbox側が別の端末で更新されています。「Dropboxから読み込み」で取り込んでから編集してください');
+  }
   if (!res.ok) throw new Error(`Dropboxへ保存できませんでした (${res.status})`);
   return res.json();
 }
