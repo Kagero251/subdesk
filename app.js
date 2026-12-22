@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=85';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=85';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=85';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=85';
-import { loadState, writeState } from './storage.js?v=85';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=85';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=86';
+import { download, loadFont, releaseFont, colophonLines } from './export.js?v=86';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=86';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=86';
+import { loadState, writeState } from './storage.js?v=86';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=86';
 
 
 
@@ -26,12 +26,13 @@ function toast(msg) {
 }
 
 let saveTimer = null;
+let suppressEditedFlag = false;
 let saveQueue = Promise.resolve();
 let dbBlocked = false;
 function flushSave() {
   if (dbBlocked) return Promise.resolve();
   clearTimeout(saveTimer); saveTimer = null;
-  saveQueue = saveQueue.then(() => writeState(state)).then(() => {
+  saveQueue = saveQueue.catch(() => {}).then(() => writeState(state)).then(() => {
     const t = new Date();
     $('saveState').textContent = `保存済み ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
   }).catch((err) => {
@@ -42,6 +43,10 @@ function flushSave() {
 }
 function save() {
   if (dbBlocked) { $('saveState').textContent = '保存できません'; return; }
+  if (!suppressEditedFlag) {
+    localStorage.setItem('subdesk-edited', '1');
+    localStorage.setItem('subdesk-local-changed-at', new Date().toISOString());
+  }
   $('saveState').textContent = '未保存…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 1000);
@@ -79,6 +84,7 @@ function scheduleSync() {
   syncTimer = setTimeout(() => uploadSync(false), 3000);
 }
 const localHasData = () => {
+  if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
   if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length) return true;
@@ -100,8 +106,9 @@ async function importRemoteState(remoteData) {
   const locked = [...document.querySelectorAll('input, textarea, select, button')].filter((el) => !el.disabled);
   locked.forEach((el) => { el.disabled = true; });
   try {
-    saveQueue = saveQueue.then(() => writeState(validated));
-    await saveQueue;
+    const task = saveQueue.catch(() => {}).then(() => writeState(validated));
+    saveQueue = task.catch(() => {});
+    await task;
     state = validated;
   } finally {
     locked.forEach((el) => { el.disabled = false; });
@@ -629,9 +636,11 @@ async function init() {
     }
   }
   if (!state.works.length) {
+    suppressEditedFlag = true;
     newWork('はじめの作品');
     if (chapter()) chapter().body = '　ここに本文を書きます。｜黄昏《たそがれ》のルビや《《傍点》》も使えます。';
     save();
+    suppressEditedFlag = false;
   }
   render();
   renderSyncState();
