@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=110';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=110';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=110';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=110';
-import { loadState, writeState } from './storage.js?v=110';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=110';
+import { layoutVertical, buildVerticalPdf, parsePng } from './vertical-pdf.js?v=111';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration } from './export.js?v=111';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=111';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=111';
+import { loadState, writeState } from './storage.js?v=111';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=111';
 
 
 
@@ -87,7 +87,7 @@ const localHasData = () => {
   if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
-  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length) return true;
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length) return true;
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
@@ -158,7 +158,8 @@ window.addEventListener('pagehide', () => flushSave());
 
 // ---------- helpers ----------
 export function countChars(text) {
-  return [...String(text ?? '').replace(/[｜|]([^《<]+)[《<][^》>]*[》>]/g, '$1')
+  return [...String(text ?? '').replace(/^\s*\[\[(?:改ページ|挿絵:[^\]]+)\]\]\s*$/gm, '')
+    .replace(/[｜|]([^《<]+)[《<][^》>]*[》>]/g, '$1')
     .replace(/([一-鿿々]+)[《<][^》>]*[》>]/g, '$1')
     .replace(/《《([^》]+)》》/g, '$1')
     .replace(/<<([^>]+)>>/g, '$1')].filter((c) => c !== '\n').length;
@@ -275,6 +276,23 @@ function render() {
   $('progressSummary').textContent = `この作品の累計 ${total}字 ／ 記録 ${workProgress.length}件`;
   $('progressList').innerHTML = [...workProgress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
+  const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}`).join('|');
+  if (render._imageKey !== imageKey) {
+    render._imageKey = imageKey;
+    $('illustrationList').innerHTML = (state.images || []).map((img) =>
+      `<div class="item image-item"><img alt="" src="${img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
+      || '<p class="muted">挿絵はまだありません</p>';
+    document.querySelectorAll('[data-illus-insert]').forEach((b) => b.onclick = () => {
+      const img = (state.images || []).find((i) => i.id === Number(b.dataset.illusInsert));
+      if (img) insertCommandLine(`[[挿絵:${img.name}]]`);
+    });
+    document.querySelectorAll('[data-illus-del]').forEach((b) => b.onclick = () => {
+      const img = (state.images || []).find((i) => i.id === Number(b.dataset.illusDel));
+      if (!img || !confirm(`挿絵「${img.name}」を削除しますか？（本文のコマンドは残り、PDF出力時にエラーになります）`)) return;
+      state.images = state.images.filter((i) => i.id !== img.id);
+      save(); render();
+    });
+  }
   document.querySelectorAll('[data-chapter]').forEach((b) => b.onclick = () => { state.currentChapterId = Number(b.dataset.chapter); save(); render(); });
   document.querySelectorAll('[data-note]').forEach((b) => b.onclick = () => { state.currentTimelineId = null; state.currentNoteId = Number(b.dataset.note); save(); render(); });
   document.querySelectorAll('[data-character]').forEach((b) => b.onclick = () => { state.currentCharacter = b.dataset.character; save(); render(); });
@@ -330,6 +348,33 @@ function newChapter(title = '新しい章', renderAfter = true) {
 }
 
 
+function insertCommandLine(command) {
+  if (!chapter()) { toast('先に章を選んでください'); return; }
+  const ta = $('chapterBody');
+  const pos = ta.selectionStart ?? ta.value.length;
+  const before = ta.value.slice(0, pos);
+  const after = ta.value.slice(pos);
+  const prefix = before && !before.endsWith('\n') ? '\n' : '';
+  const suffix = after.startsWith('\n') ? '' : '\n';
+  ta.value = before + prefix + command + suffix + after;
+  const cursor = (before + prefix + command + suffix).length;
+  ta.focus(); ta.setSelectionRange(cursor, cursor);
+  ta.dispatchEvent(new Event('input'));
+}
+
+async function resolveIllustrations(pages) {
+  const prepared = new Map();
+  const out = [];
+  for (const page of pages) {
+    if (Array.isArray(page) || page.type !== 'illustration') { out.push(page); continue; }
+    const img = (state.images || []).find((i) => i.name === page.name);
+    if (!img) throw new Error(`挿絵「${page.name}」が見つかりません。挿絵を登録するか、本文のコマンドを直してください`);
+    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data));
+    out.push({ ...page, image: prepared.get(img.id) });
+  }
+  return out;
+}
+
 function bind() {
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
   document.querySelectorAll('.subtabs button').forEach((b) => b.onclick = () => {
@@ -379,6 +424,35 @@ function bind() {
   };
   $('rubyBtn').onclick = () => wrapSelection('｜', '《るび》');
   $('boutenBtn').onclick = () => wrapSelection('《《', '》》');
+  $('pageBreakBtn').onclick = () => insertCommandLine('[[改ページ]]');
+  $('illustrationFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const png = parsePng(bytes);
+      const name = ($('illustrationName').value.trim() || file.name.replace(/\.png$/i, '')).trim();
+      if (!name || /[\[\]\n]/.test(name)) { toast('挿絵の名前に [ ] や改行は使えません'); return; }
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('画像を読み込めませんでした'));
+        reader.readAsDataURL(file);
+      });
+      state.images = state.images || [];
+      const existing = state.images.find((i) => i.name === name);
+      if (existing) {
+        if (!confirm(`挿絵「${name}」は既にあります。置き換えますか？`)) return;
+        Object.assign(existing, { data, width: png.width, height: png.height, updatedAt: now() });
+      } else {
+        state.images.push({ id: uid(), name, data, width: png.width, height: png.height, createdAt: now(), updatedAt: now() });
+      }
+      $('illustrationName').value = '';
+      save(); render();
+      toast(`挿絵「${name}」（${png.width}×${png.height}）を保存しました`);
+    } catch (err) { toast(`挿絵を保存できませんでした: ${err.message}`); }
+  };
   $('noteCategory').onchange = () => { state.currentTimelineId = null; state.currentNoteId = null; render(); };
   $('newNoteBtn').onclick = () => {
     if (!work() && state.currentWorkId !== 0) return;
@@ -550,7 +624,9 @@ function bind() {
       const colo = work()?.colophon || {};
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
       const bodyPages = chs.flatMap((c) => layoutBody(c.body || '　', c.title || '')
-        .map((columns) => ({ columns, chapterTitle: c.title || '' })));
+        .map((entry) => Array.isArray(entry)
+          ? { columns: entry, chapterTitle: c.title || '' }
+          : { ...entry, chapterTitle: c.title || '' }));
       const lines = colophonLines(work());
       const tocWidth = Math.min((pageSize() === 'B6' ? 134 : 111) * 2.83465 - 38 * 2.83465, 74 * 2.83465);
       const tocTextWidth = (t, size) => [...t].reduce((a, ch) => a + (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size, 0);
@@ -585,7 +661,7 @@ function bind() {
         tocPages.push({ type: 'toc', workTitle: i === 0 ? (work()?.title || '') : '', workSubtitle: i === 0 ? (work()?.colophon?.subtitle || '') : '', entries: entries.slice(entryIndex, entryIndex + group.length) });
         entryIndex += group.length;
       }
-      const pages = [...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }];
+      const pages = await resolveIllustrations([...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }]);
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', pageSize: pageSize() });
       download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
       toast('作品全体の縦書きPDFを出力しました');
@@ -597,7 +673,7 @@ function bind() {
     toast('PDFを生成しています…');
     try {
       const { fontBytes, font, fontStream } = await loadFont();
-      const pages = layoutBody(chapter().body || '　', chapter().title || '');
+      const pages = await resolveIllustrations(layoutBody(chapter().body || '　', chapter().title || ''));
       const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
         chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
       download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`, new Blob([pdf], { type: 'application/pdf' }));

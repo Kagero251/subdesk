@@ -1,5 +1,5 @@
-import { parseTtfCmap } from './vertical-pdf.js?v=110';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=110';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=111';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=111';
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -53,4 +53,158 @@ export function colophonLines(work) {
   if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 8 });
   for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 8 });
   return lines;
+}
+
+// ---------- illustrations ----------
+// Prepare a stored PNG (data URL) for lossless embedding in the PDF.
+// Opaque, non-interlaced PNGs keep their IDAT stream untouched (PDF reads it
+// with FlateDecode + PNG predictors). Images with alpha/transparency or
+// interlacing are decoded losslessly and split into colour + SMask streams.
+const PNG_CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+function dataUrlBytes(dataUrl) {
+  const base64 = String(dataUrl).split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function inflateBytes(bytes) {
+  if (!('DecompressionStream' in window)) throw new Error('このブラウザでは透過PNGを処理できません');
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function deflateRaw(bytes) {
+  const compressed = await deflateBytes(bytes);
+  return compressed ? { stream: compressed, filter: 'FlateDecode' } : { stream: bytes, filter: null };
+}
+
+// Undo PNG scanline filters for one (sub)image; returns rows of raw bytes.
+function unfilterRows(data, offset, width, height, channels, bitDepth) {
+  const rowBytes = Math.ceil(width * channels * bitDepth / 8);
+  const bpp = Math.max(1, Math.ceil(channels * bitDepth / 8));
+  const rows = [];
+  let prev = new Uint8Array(rowBytes);
+  let pos = offset;
+  for (let y = 0; y < height; y++) {
+    const filter = data[pos++];
+    const row = new Uint8Array(data.subarray(pos, pos + rowBytes));
+    pos += rowBytes;
+    for (let i = 0; i < rowBytes; i++) {
+      const left = i >= bpp ? row[i - bpp] : 0;
+      const up = prev[i];
+      const upLeft = i >= bpp ? prev[i - bpp] : 0;
+      if (filter === 1) row[i] = (row[i] + left) & 0xff;
+      else if (filter === 2) row[i] = (row[i] + up) & 0xff;
+      else if (filter === 3) row[i] = (row[i] + ((left + up) >> 1)) & 0xff;
+      else if (filter === 4) {
+        const p = left + up - upLeft;
+        const pa = Math.abs(p - left), pb = Math.abs(p - up), pc = Math.abs(p - upLeft);
+        row[i] = (row[i] + (pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft)) & 0xff;
+      } else if (filter !== 0) throw new Error('PNGの形式が不正です');
+    }
+    rows.push(row);
+    prev = row;
+  }
+  return { rows, next: pos };
+}
+
+const ADAM7 = [[0,0,8,8],[4,0,8,8],[0,4,4,8],[2,0,4,4],[0,2,2,4],[1,0,2,2],[0,1,1,2]];
+
+async function decodePng(png) {
+  const channels = PNG_CHANNELS[png.colorType];
+  if (!channels) throw new Error('未対応のPNG形式です');
+  const raw = await inflateBytes(png.idat);
+  // Gather per-pixel samples: colour bytes plus optional alpha bytes.
+  const keep16 = png.bitDepth === 16 && png.colorType !== 3;
+  const outDepth = keep16 ? 16 : 8;
+  const colorChannels = png.colorType === 0 || png.colorType === 4 ? 1 : 3;
+  const bytesPerSample = outDepth / 8;
+  const color = new Uint8Array(png.width * png.height * colorChannels * bytesPerSample);
+  const alpha = new Uint8Array(png.width * png.height * bytesPerSample);
+  let hasAlpha = png.colorType === 4 || png.colorType === 6 || !!png.trns;
+  const sample = (row, index) => {
+    if (png.bitDepth === 16) return (row[index * 2] << 8) | row[index * 2 + 1];
+    if (png.bitDepth === 8) return row[index];
+    const bitPos = index * png.bitDepth;
+    const byte = row[bitPos >> 3];
+    const shift = 8 - png.bitDepth - (bitPos & 7);
+    return (byte >> shift) & ((1 << png.bitDepth) - 1);
+  };
+  const writeSample = (buf, index, value) => {
+    if (bytesPerSample === 2) { buf[index * 2] = value >> 8; buf[index * 2 + 1] = value & 0xff; }
+    else buf[index] = value;
+  };
+  const scaleTo8 = (value) => png.bitDepth === 8 ? value
+    : Math.round(value * 255 / ((1 << png.bitDepth) - 1));
+  const putPixel = (x, y, row, px) => {
+    const base = px * channels;
+    const out = y * png.width + x;
+    let a = null;
+    if (png.colorType === 3) {
+      const idx = sample(row, base);
+      const pal = png.palette || new Uint8Array(0);
+      color[out * 3] = pal[idx * 3] || 0;
+      color[out * 3 + 1] = pal[idx * 3 + 1] || 0;
+      color[out * 3 + 2] = pal[idx * 3 + 2] || 0;
+      if (png.trns) a = idx < png.trns.length ? png.trns[idx] : 255;
+    } else if (png.colorType === 0 || png.colorType === 4) {
+      const g = sample(row, base);
+      writeSample(color, out, keep16 ? g : scaleTo8(g));
+      if (png.colorType === 4) a = sample(row, base + 1);
+      else if (png.trns) a = g === ((png.trns[0] << 8) | png.trns[1]) ? 0 : (1 << png.bitDepth) - 1;
+    } else {
+      const rgb = [0, 1, 2].map((i) => sample(row, base + i));
+      rgb.forEach((v, i) => writeSample(color, out * 3 + i, keep16 ? v : v));
+      if (png.colorType === 6) a = sample(row, base + 3);
+      else if (png.trns) {
+        const t = [0, 1, 2].map((i) => (png.trns[i * 2] << 8) | png.trns[i * 2 + 1]);
+        a = rgb.every((v, i) => v === t[i]) ? 0 : (1 << png.bitDepth) - 1;
+      }
+    }
+    if (a !== null) writeSample(alpha, out, keep16 ? a : (png.bitDepth === 16 ? a >> 8 : a));
+  };
+  if (!png.interlace) {
+    const { rows } = unfilterRows(raw, 0, png.width, png.height, channels, png.bitDepth);
+    rows.forEach((row, y) => { for (let x = 0; x < png.width; x++) putPixel(x, y, row, x); });
+  } else {
+    let pos = 0;
+    for (const [x0, y0, dx, dy] of ADAM7) {
+      const w = Math.max(0, Math.ceil((png.width - x0) / dx));
+      const h = Math.max(0, Math.ceil((png.height - y0) / dy));
+      if (!w || !h) continue;
+      const { rows, next } = unfilterRows(raw, pos, w, h, channels, png.bitDepth);
+      pos = next;
+      rows.forEach((row, j) => {
+        for (let i = 0; i < w; i++) putPixel(x0 + i * dx, y0 + j * dy, row, i);
+      });
+    }
+  }
+  return { color, alpha: hasAlpha ? alpha : null, colorChannels, outDepth };
+}
+
+export async function prepareIllustration(dataUrl) {
+  const png = parsePng(dataUrlBytes(dataUrl));
+  const direct = !png.interlace && !png.trns && [0, 2, 3].includes(png.colorType);
+  if (direct) {
+    const colors = PNG_CHANNELS[png.colorType];
+    return {
+      width: png.width, height: png.height, bitsPerComponent: png.bitDepth,
+      colorSpace: png.colorType === 0 ? 'DeviceGray'
+        : png.colorType === 2 ? 'DeviceRGB' : ['Indexed', png.palette || new Uint8Array(3)],
+      stream: png.idat, filter: 'FlateDecode',
+      decodeParms: `<< /Predictor 15 /Colors ${colors} /BitsPerComponent ${png.bitDepth} /Columns ${png.width} >>`,
+      smask: null,
+    };
+  }
+  const { color, alpha, colorChannels, outDepth } = await decodePng(png);
+  const main = await deflateRaw(color);
+  return {
+    width: png.width, height: png.height, bitsPerComponent: outDepth,
+    colorSpace: colorChannels === 1 ? 'DeviceGray' : 'DeviceRGB',
+    stream: main.stream, filter: main.filter, decodeParms: null,
+    smask: alpha ? { bitsPerComponent: outDepth, ...(await deflateRaw(alpha)) } : null,
+  };
 }

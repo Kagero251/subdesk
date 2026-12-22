@@ -77,6 +77,36 @@ export function parseTtfCmap(bytes) {
   return { unitsPerEm, numGlyphs, advances, cmap: map, bboxes };
 }
 
+
+// Parse a PNG into its header and concatenated IDAT stream. The IDAT data is
+// a zlib stream of filtered scanlines, which PDF can embed as-is with
+// FlateDecode + PNG predictors, so opaque illustrations stay lossless.
+export function parsePng(bytes) {
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < 8 || sig.some((b, i) => bytes[i] !== b)) throw new Error('PNGファイルではありません');
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let off = 8, ihdr = null, palette = null, trns = null;
+  const idatParts = [];
+  while (off + 8 <= bytes.length) {
+    const len = dv.getUint32(off);
+    const type = String.fromCharCode(bytes[off+4], bytes[off+5], bytes[off+6], bytes[off+7]);
+    const data = bytes.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      ihdr = { width: dv.getUint32(off + 8), height: dv.getUint32(off + 12),
+        bitDepth: data[8], colorType: data[9], interlace: data[12] };
+    } else if (type === 'PLTE') palette = new Uint8Array(data);
+    else if (type === 'tRNS') trns = new Uint8Array(data);
+    else if (type === 'IDAT') idatParts.push(new Uint8Array(data));
+    else if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  if (!ihdr || !idatParts.length) throw new Error('PNGの形式が不正です');
+  const idat = new Uint8Array(idatParts.reduce((a, c) => a + c.length, 0));
+  let pos = 0;
+  for (const part of idatParts) { idat.set(part, pos); pos += part.length; }
+  return { ...ihdr, palette, trns, idat };
+}
+
 const NO_START = new Set([...'、。．，！？」』）〕］｝・：；ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ']);
 const ROTATE = new Set([...'「」『』（）〔〕［］｛｝ー─―…‥“”‘’']);
 const PUNCT = new Set([...'、。．，']);
@@ -147,9 +177,23 @@ export function layoutVertical(text, opts) {
     }
     page.push([{ ch: null }]);
   }
-  const pushColumn = () => { if (column.length) { page.push(column); column = []; } if (page.length >= columnsPerPage) { pages.push(page); page = []; } };
+  const flushColumn = () => { if (column.length) { page.push(column); column = []; } };
+  const pushColumn = () => { flushColumn(); if (page.length >= columnsPerPage) { pages.push(page); page = []; } };
   const pushPage = () => { pushColumn(); if (page.length) { pages.push(page); page = []; } };
   for (const para of text.split('\n')) {
+    const command = para.trim();
+    if (command === '[[改ページ]]') {
+      // End the current page here (a blank page if already at a page top);
+      // following text starts a fresh page with the normal folio.
+      flushColumn(); pages.push(page); page = []; continue;
+    }
+    const illus = command.match(/^\[\[挿絵:(.+)\]\]$/);
+    if (illus) {
+      flushColumn();
+      if (page.length) { pages.push(page); page = []; }
+      pages.push({ type: 'illustration', name: illus[1].trim() });
+      continue;
+    }
     if (para === '') { pushColumn(); column.push({ ch: null }); pushColumn(); continue; }
     const cells = parseMarkup(para).flatMap(tokenCells);
     let idx = 0;
@@ -188,6 +232,15 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     const e = x - cy * sc, f = y + cx * sc;
     return `BT /F1 ${size} Tf 0 -1 1 0 ${e.toFixed(2)} ${f.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
   };
+  // Illustration pages carry a prepared image (see export.js); assign each
+  // unique image an XObject resource name, shared when reused.
+  const imageResources = new Map(); // image object -> resource name
+  for (const pageEntry of pages) {
+    if (!Array.isArray(pageEntry) && pageEntry.type === 'illustration') {
+      if (!pageEntry.image) throw new Error(`挿絵「${pageEntry.name || ''}」が見つかりません`);
+      if (!imageResources.has(pageEntry.image)) imageResources.set(pageEntry.image, `Im${imageResources.size + 1}`);
+    }
+  }
   const contents = pages.map((pageEntry, pi) => {
     const page = Array.isArray(pageEntry) ? pageEntry : pageEntry.columns;
     const pageChapterTitle = Array.isArray(pageEntry) ? chapterTitle : (pageEntry.chapterTitle ?? chapterTitle);
@@ -209,6 +262,13 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
       }
     };
     if (!Array.isArray(pageEntry) && pageEntry.type) {
+      if (pageEntry.type === 'illustration') {
+        const img = pageEntry.image;
+        const scale = Math.min(pageW / img.width, pageH / img.height);
+        const w = img.width * scale, h = img.height * scale;
+        const x = (pageW - w) / 2, y = (pageH - h) / 2;
+        cmds.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /${imageResources.get(img)} Do Q`);
+      }
       // Hidden folio at the gutter-side lower corner.
       const hiddenX = odd ? pageW - 3 * MM - 0.7 * MM - textWidth(folio, 7) : 3 * MM + 0.7 * MM;
       drawHorizontal(folio, hiddenX, 3 * MM + 5 * MM, 7);
@@ -399,6 +459,11 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const fontFileId = 3, descriptorId = 4, cidFontId = 5, type0Id = 6, toUnicodeId = 7;
   const pageIds = contents.map((_, i) => 8 + i * 2);
   const contentIds = contents.map((_, i) => 9 + i * 2);
+  let nextObjId = 8 + contents.length * 2;
+  const imageIds = new Map(); // image object -> {id, smaskId}
+  for (const img of imageResources.keys()) {
+    imageIds.set(img, { id: nextObjId++, smaskId: img.smask ? nextObjId++ : null });
+  }
   const pagesId = 2, catalogId = 1;
   const wEntries = [...used.keys()].sort((a,b)=>a-b)
     .map((g) => `${g} [${Math.round((font.advances[g] / font.unitsPerEm) * 1000)}]`).join(' ');
@@ -442,8 +507,31 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   objs.set(cidFontId, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /GenEiKoburiMin6-R /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /DW 1000 /W [${wEntries}] /CIDToGIDMap /Identity >>`);
   objs.set(type0Id, `<< /Type /Font /Subtype /Type0 /BaseFont /GenEiKoburiMin6-R /Encoding /Identity-H /DescendantFonts [${cidFontId} 0 R] /ToUnicode ${toUnicodeId} 0 R >>`);
   objs.set(toUnicodeId, streamObj('', enc.encode(toUni)));
+  const rawStreamObj = (dict, data, filter) => {
+    const head = enc.encode(`<< ${dict}${filter ? ` /Filter /${filter}` : ''} /Length ${data.length} >>\nstream\n`);
+    const tail = enc.encode('\nendstream');
+    const out = new Uint8Array(head.length + data.length + tail.length);
+    out.set(head); out.set(data, head.length); out.set(tail, head.length + data.length);
+    return out;
+  };
+  for (const [img, ids] of imageIds) {
+    const colorSpace = Array.isArray(img.colorSpace)
+      ? `[/Indexed /DeviceRGB ${img.colorSpace[1].length / 3 - 1} <${[...img.colorSpace[1]].map((b) => b.toString(16).padStart(2, '0')).join('')}>]`
+      : `/${img.colorSpace}`;
+    objs.set(ids.id, rawStreamObj(
+      `/Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace ${colorSpace} /BitsPerComponent ${img.bitsPerComponent}${img.decodeParms ? ` /DecodeParms ${img.decodeParms}` : ''}${ids.smaskId ? ` /SMask ${ids.smaskId} 0 R` : ''}`,
+      img.stream, img.filter));
+    if (ids.smaskId) {
+      objs.set(ids.smaskId, rawStreamObj(
+        `/Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceGray /BitsPerComponent ${img.smask.bitsPerComponent}`,
+        img.smask.stream, img.smask.filter));
+    }
+  }
   contents.forEach((content, i) => {
-    objs.set(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /TrimBox [${trim.map((v)=>v.toFixed(2)).join(' ')}] /BleedBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 ${type0Id} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`);
+    const pageEntry = pages[i];
+    const xobject = (!Array.isArray(pageEntry) && pageEntry.type === 'illustration')
+      ? ` /XObject << /${imageResources.get(pageEntry.image)} ${imageIds.get(pageEntry.image).id} 0 R >>` : '';
+    objs.set(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /TrimBox [${trim.map((v)=>v.toFixed(2)).join(' ')}] /BleedBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 ${type0Id} 0 R >>${xobject} >> /Contents ${contentIds[i]} 0 R >>`);
     objs.set(contentIds[i], streamObj('', enc.encode(content)));
   });
   const maxId = Math.max(...objs.keys());

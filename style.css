@@ -31,3 +31,9 @@ textarea.small{min-height:22vh}
 .relation-name{font-size:.9em;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 
 .relation-label{margin:0 1em}
+
+#illustrationBox{margin:8px 0}
+#illustrationBox summary{cursor:pointer;padding:6px 0}
+.image-item{align-items:center}
+.image-item img{width:44px;height:44px;object-fit:cover;border:1px solid var(--line);border-radius:6px;background:#fff}
+.image-item .image-name{flex:1;min-width:0;overflow-wrap:anywhere}

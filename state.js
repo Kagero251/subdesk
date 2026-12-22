@@ -3,7 +3,7 @@ export const SCHEMA_VERSION = 2;
 
 export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
-  works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [],
+  works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
@@ -34,12 +34,22 @@ export function validateState(data) {
     if (pr.workId != null && !workIds.has(pr.workId)) throw new Error('進捗の作品参照が不正です');
     if (pr.date !== undefined && (typeof pr.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pr.date))) throw new Error('進捗の日付が不正です');
   }
+  // Illustrations are optional so data saved before they existed still loads.
+  const images = st.images === undefined ? [] : st.images;
+  if (!Array.isArray(images)) throw new Error('images が不正です');
+  for (const img of images) {
+    if (!img || typeof img !== 'object' || !Number.isSafeInteger(img.id) || img.id <= 0) throw new Error('挿絵の項目が不正です');
+    if (typeof img.name !== 'string' || !img.name.trim() || /[\[\]\n]/.test(img.name)) throw new Error('挿絵の名前が不正です');
+    if (typeof img.data !== 'string' || !img.data.startsWith('data:image/png;base64,')) throw new Error('挿絵の画像データが不正です');
+  }
+  if (new Set(images.map((i) => i.id)).size !== images.length) throw new Error('挿絵のIDが重複しています');
+  if (new Set(images.map((i) => i.name)).size !== images.length) throw new Error('挿絵の名前が重複しています');
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
   if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
   if (st.currentTimelineId != null && !st.timeline.some((t) => t.id === st.currentTimelineId)) throw new Error('現在の年表参照が不正です');
   if (st.nextId !== undefined && !Number.isSafeInteger(st.nextId)) throw new Error('nextId が不正です');
-  const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)));
+  const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)), ...images.map((i) => i.id));
   // IDs may overlap across collections in migrated data; uid() uses one shared
   // counter, so keeping nextId above every existing ID prevents new collisions.
   const nextId = (Number.isSafeInteger(st.nextId) && st.nextId > maxId) ? st.nextId : maxId + 1;
@@ -47,5 +57,5 @@ export function validateState(data) {
   // timeline items gain title/body, legacy relation text is kept as-is.
   const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
   const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
-  return { ...emptyState(), ...st, progress, timeline, schemaVersion: SCHEMA_VERSION, nextId };
+  return { ...emptyState(), ...st, progress, timeline, images, schemaVersion: SCHEMA_VERSION, nextId };
 }

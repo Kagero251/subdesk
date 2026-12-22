@@ -8,11 +8,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=110">
+<link rel="stylesheet" href="style.css?v=111">
 </head>
 <body>
 <header>
-  <div class="brand">サブデスク <span>ver.1.10</span></div>
+  <div class="brand">サブデスク <span>ver.1.11</span></div>
   <div class="header-actions">
     <button id="exportBtn" type="button">書き出し</button>
     <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/json,.json" hidden></label>
@@ -39,10 +39,20 @@
     <div class="toolbar">
       <button id="rubyBtn" type="button">ルビ</button>
       <button id="boutenBtn" type="button">傍点</button>
+      <button id="pageBreakBtn" type="button">改ページ</button>
       <span id="charCount" class="muted"></span>
       <span id="saveState" class="muted"></span>
     </div>
     <textarea id="chapterBody" placeholder="本文を書く"></textarea>
+    <details id="illustrationBox">
+      <summary>挿絵</summary>
+      <div class="row">
+        <input id="illustrationName" type="text" placeholder="挿絵の名前（空ならファイル名）">
+        <label class="file-btn">PNGを選ぶ<input id="illustrationFile" type="file" accept="image/png,.png" hidden></label>
+      </div>
+      <div id="illustrationList" class="list"></div>
+      <p class="muted">本文に [[挿絵:名前]] とだけ書いた行があると、PDFで全面挿絵ページ（隠しノンブル）になります。[[改ページ]] の行は通常ノンブルで改ページします。挿絵は全データ書き出しとDropbox同期にも含まれます（枚数が多いと同期が重くなります）。</p>
+    </details>
     <div class="row output-row">
       <button id="txtBtn" type="button">章TXT</button>
       <button id="pdfBtn" type="button">章PDF</button>
@@ -140,6 +150,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=110"></script>
+<script type="module" src="app.js?v=111"></script>
 </body>
 </html>
