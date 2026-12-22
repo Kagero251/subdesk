@@ -6,6 +6,7 @@ export const emptyState = () => ({
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   splitPdfAtBlank: false,
   pdfxExport: false,
+  genericCmykSource: false,
   subsetFont: true,
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
@@ -52,6 +53,8 @@ export function validateState(data) {
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
   const pdfxExport = st.pdfxExport === undefined ? false : st.pdfxExport;
   if (typeof pdfxExport !== 'boolean') throw new Error('PDF/X-1aの設定が不正です');
+  const genericCmykSource = st.genericCmykSource === undefined ? false : st.genericCmykSource;
+  if (typeof genericCmykSource !== 'boolean') throw new Error('Generic CMYK前提の設定が不正です');
   const subsetFont = st.subsetFont === undefined ? true : st.subsetFont;
   if (typeof subsetFont !== 'boolean') throw new Error('フォントサブセットの設定が不正です');
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
@@ -67,5 +70,5 @@ export function validateState(data) {
   // timeline items gain title/body, legacy relation text is kept as-is.
   const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
   const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
-  return { ...emptyState(), ...st, progress, timeline, images, splitPdfAtBlank, pdfxExport, subsetFont, schemaVersion: SCHEMA_VERSION, nextId };
+  return { ...emptyState(), ...st, progress, timeline, images, splitPdfAtBlank, pdfxExport, genericCmykSource, subsetFont, schemaVersion: SCHEMA_VERSION, nextId };
 }
