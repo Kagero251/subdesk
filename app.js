@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng } from './vertical-pdf.js?v=111';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration } from './export.js?v=111';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=111';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=111';
-import { loadState, writeState } from './storage.js?v=111';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=111';
+import { layoutVertical, buildVerticalPdf, parsePng } from './vertical-pdf.js?v=112';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration } from './export.js?v=112';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=112';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=112';
+import { loadState, writeState } from './storage.js?v=112';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=112';
 
 
 
@@ -425,6 +425,15 @@ function bind() {
   $('rubyBtn').onclick = () => wrapSelection('｜', '《るび》');
   $('boutenBtn').onclick = () => wrapSelection('《《', '》》');
   $('pageBreakBtn').onclick = () => insertCommandLine('[[改ページ]]');
+  $('illustrationBtn').onclick = () => {
+    const imgs = state.images || [];
+    if (!imgs.length) { toast('先に下の挿絵欄からPNGを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
+    if (imgs.length === 1) { insertCommandLine(`[[挿絵:${imgs[0].name}]]`); return; }
+    const list = imgs.map((img, i) => `${i + 1}. ${img.name}`).join('\n');
+    const answer = prompt(`挿入する挿絵の番号を選んでください\n${list}`);
+    const img = imgs[Number(answer) - 1];
+    if (img) insertCommandLine(`[[挿絵:${img.name}]]`);
+  };
   $('illustrationFile').onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
