@@ -10,35 +10,17 @@
 // (see JapanColor2001Coated-LICENSE.txt). The profile must not be
 // modified, and must be referenced by its ICC profile description string.
 //
-// Conversion path (default): sRGB (assumed source, PNGs carry no profile
+// Conversion path: sRGB (assumed source, PNGs carry no profile
 // handling here) -> XYZ D65 -> Bradford adaptation to D50 -> CIELAB
 // (ICC PCS) -> profile input tables -> CLUT (trilinear) -> output
 // tables -> CMYK.
 //
-// Optional Generic CMYK source path (ver.1.23): illustrations drawn on a
-// Generic CMYK Profile canvas (Apple ColorSync / Procreate etc.) and
-// exported as PNG. PNG cannot hold CMYK data, so the pixels are an RGB
-// rendering and the original ink values are already lost. Apple's
-// Generic CMYK Profile itself is "Copyright 2007 Apple Inc., all rights
-// reserved" and cannot be bundled here; it is based on the SWOP
-// (CGATS TR001) printing condition, so this app approximates it with
-// U.S. Web Coated (SWOP) v2 (USWebCoatedSWOP.icc, Copyright 2000 Adobe
-// Systems, Inc., distributed unaltered under the same Adobe bundling
-// agreement; see USWebCoatedSWOP-LICENSE.txt). The path is:
-//   PNG RGB (sRGB rendering) -> Lab -> SWOP B2A1 (separate as if for
-//   Generic CMYK, applying its gamut / black generation) -> SWOP A2B1
-//   (back to Lab) -> Japan Color 2001 Coated B2A1 -> CMYK.
-// This is an approximation of the Generic CMYK appearance, not a
-// recovery of the original CMYK values.
 
 export const CMYK_PROFILE_NAME = 'Japan Color 2001 Coated';
 export const CMYK_PROFILE_FILE = 'JapanColor2001Coated.icc';
 // No fallback URL: this profile is not in the ICC Profile Registry, so
 // the bundled file (distributed under the Adobe bundling agreement) is
 // the only source. It must be published alongside the app.
-
-export const GENERIC_CMYK_APPROX_NAME = 'U.S. Web Coated (SWOP) v2';
-export const GENERIC_CMYK_APPROX_FILE = 'USWebCoatedSWOP.icc';
 
 const profileCache = new Map();
 
@@ -65,15 +47,12 @@ async function loadProfileFile(file, name) {
   throw new Error(`CMYKプロファイル（${name}）を読み込めませんでした。通信環境を確認してください（${errors.join(' / ')}）`);
 }
 
-// Load the destination (Japan Color 2001 Coated) profile. When
-// genericCmykSource is on, the returned convert() routes colours through
-// the Generic CMYK approximation (SWOP) first; the embedded OutputIntent
-// profile bytes are always the Japan Color ones.
-export async function loadCmykProfile(genericCmykSource = false) {
+// Load the destination (Japan Color 2001 Coated) profile. The returned
+// convert() assumes sRGB source colours; the same profile bytes are
+// embedded in the PDF/X-1a OutputIntent.
+export async function loadCmykProfile() {
   const bytes = await loadProfileFile(CMYK_PROFILE_FILE, CMYK_PROFILE_NAME);
-  if (!genericCmykSource) return { bytes, convert: makeSrgbToCmyk(bytes) };
-  const genericBytes = await loadProfileFile(GENERIC_CMYK_APPROX_FILE, GENERIC_CMYK_APPROX_NAME);
-  return { bytes, convert: makeSrgbViaGenericCmykToCmyk(genericBytes, bytes) };
+  return { bytes, convert: makeSrgbToCmyk(bytes) };
 }
 
 // Parse an mft1/mft2 LUT tag (first match of wantedTags) from a profile.
@@ -190,11 +169,6 @@ function labToCmyk01(b2aLut, L, a, b) {
   return applyLut(b2aLut, [L / 100, (a + 128) / 255, (b + 128) / 255]);
 }
 
-// CMYK 0..1 -> Lab (ICC PCS) through an A2B1 LUT.
-function cmyk01ToLab(a2bLut, cmyk) {
-  const out = applyLut(a2bLut, cmyk);
-  return [out[0] * 100, out[1] * 255 - 128, out[2] * 255 - 128];
-}
 
 function makeConverter(convertLab) {
   // Cache: illustrations repeat colours a lot (flat areas, line art).
@@ -219,16 +193,3 @@ export function makeSrgbToCmyk(profileBytes) {
   return makeConverter((L, a, b) => labToCmyk01(b2a, L, a, b));
 }
 
-// Return rgb(0-255) -> [c,m,y,k] 0-255, separating first as if for
-// Generic CMYK (approximated by the SWOP profile) and then converting
-// that separation's Lab appearance into the destination profile.
-export function makeSrgbViaGenericCmykToCmyk(genericBytes, destBytes) {
-  const genericB2a = parseLut(genericBytes, ['B2A1', 'B2A0'], 3, 4);
-  const genericA2b = parseLut(genericBytes, ['A2B1', 'A2B0'], 4, 3);
-  const destB2a = parseLut(destBytes, ['B2A1', 'B2A0'], 3, 4);
-  return makeConverter((L, a, b) => {
-    const genericCmyk = labToCmyk01(genericB2a, L, a, b);
-    const [L2, a2, b2] = cmyk01ToLab(genericA2b, genericCmyk);
-    return labToCmyk01(destB2a, L2, a2, b2);
-  });
-}
