@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=84';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=84';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=84';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=84';
-import { loadState, writeState } from './storage.js?v=84';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=84';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=85';
+import { download, loadFont, releaseFont, colophonLines } from './export.js?v=85';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=85';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=85';
+import { loadState, writeState } from './storage.js?v=85';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=85';
 
 
 
@@ -85,23 +85,33 @@ const localHasData = () => {
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
-  if (w.title !== '新しい作品' || w.memo || w.author || w.publisher || w.contact) return true;
+  if (!['新しい作品', 'はじめの作品'].includes(w.title) || w.memo || w.author || w.publisher || w.contact) return true;
   if (w.colophon && Object.keys(w.colophon).length) return true;
   if (state.chapters.length > 1) return true;
   const c = state.chapters[0];
   if (!c) return false;
-  return !(c.title === '第一章' && !c.body && !c.synopsis && !c.memo && (c.status || 'draft') === 'draft');
+  const sampleBody = '　ここに本文を書きます。｜黄昏《たそがれ》のルビや《《傍点》》も使えます。';
+  return !(c.title === '第一章' && (!c.body || c.body === sampleBody) && !c.synopsis && !c.memo && (c.status || 'draft') === 'draft');
 };
 let syncBusy = false;
 async function importRemoteState(remoteData) {
   clearTimeout(saveTimer); saveTimer = null;
-  await saveQueue;
   const validated = validateState(remoteData);
-  await writeState(validated);
-  state = validated;
+  const locked = [...document.querySelectorAll('input, textarea, select, button')].filter((el) => !el.disabled);
+  locked.forEach((el) => { el.disabled = true; });
+  try {
+    saveQueue = saveQueue.then(() => writeState(validated));
+    await saveQueue;
+    state = validated;
+  } finally {
+    locked.forEach((el) => { el.disabled = false; });
+  }
 }
 async function downloadSyncIfNewer() {
-  if (!syncConnected() || dbBlocked) return 'skipped';
+  if (!syncConnected() || dbBlocked || syncBusy) return 'skipped';
+  syncBusy = true;
+  const up = document.getElementById('syncUploadBtn'), down = document.getElementById('syncDownloadBtn');
+  if (up) up.disabled = true; if (down) down.disabled = true;
   clearTimeout(syncTimer); syncTimer = null;
   try {
     const remote = await syncDownload();
@@ -130,6 +140,10 @@ async function downloadSyncIfNewer() {
     syncReady = true;
     return 'no-conflict';
   } catch (err) { syncReady = false; toast(err.message); return 'error'; }
+  finally {
+    syncBusy = false;
+    if (up) up.disabled = false; if (down) down.disabled = false;
+  }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 window.addEventListener('pagehide', () => flushSave());
