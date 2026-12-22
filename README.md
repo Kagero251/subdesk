@@ -1,4 +1,4 @@
-# サブデスク（ブラウザ版） ver.1.21
+# サブデスク（ブラウザ版） ver.1.22
 
 Museに依存しないサブデスク。ブラウザで動くPWA。公開先は https://kagero251.github.io/subdesk/ （空のアプリのみ公開、原稿データは端末内保存）。
 
@@ -56,7 +56,7 @@ PWAとIndexedDBは `https://` か `localhost` で動きます。
 
 PDF/X-1aは挿絵欄のチェックボックスでON/OFFできます（既定はOFF、従来どおり）。フォントのサブセット化は常時ONです。
 
-- PDF/X-1a形式で出力（ver.1.17で実プロファイル化、ver.1.18でJapan Color 2001 Uncoatedに置き換え、ver.1.19で本実装、ver.1.21でJapan Color 2001 Coatedに変更）: PDF 1.3、GTS_PDFXVersion (PDF/X-1:2001) / GTS_PDFXConformance (PDF/X-1a:2001)、Trapped、/ID、OutputIntent（DestOutputProfileにJapan Color 2001 Coatedの実ICCプロファイルを無改変で埋め込み）、TrimBox/BleedBox、本文はK100、挿絵PNGはsRGB→Lab→プロファイルのB2A1 LUT（相対カラーメトリック）でDeviceCMYKに変換して埋め込み、透過は白背景に合成（SMaskなし、DeviceRGB/DeviceGrayなし）。ただしモノクロ二値・グレースケールの挿絵（全ピクセルR=G=B、グレースケールPNG含む）はプロファイル変換を通さずK版のみ（C=M=Y=0、黒はK100%）に保ちます（ver.1.20）。カラー挿絵は従来どおりプロファイル変換です。**挿絵は無劣化ではなくなります**（16bit PNGは8bit化もされます）。プロファイル埋め込みのためPDFは約0.4MB大きくなります。印刷条件はJapan Color 2001 Coated（コート紙、JC200103）です。印刷所ごとに受け付ける出力条件や入稿基準が異なるため、入稿前に印刷所へ確認してください。
+- PDF/X-1a形式で出力（ver.1.17で実プロファイル化、ver.1.18でJapan Color 2001 Uncoatedに置き換え、ver.1.19で本実装、ver.1.21でJapan Color 2001 Coatedに変更、ver.1.22でOutputConditionIdentifierを登録識別子JC200103に修正）: PDF 1.3、GTS_PDFXVersion (PDF/X-1:2001) / GTS_PDFXConformance (PDF/X-1a:2001)、Trapped、/ID、OutputIntent（OutputConditionIdentifierはJC200103、OutputConditionはJapan Color 2001 Coated、DestOutputProfileにJapan Color 2001 Coatedの実ICCプロファイルを無改変で埋め込み）、TrimBox/BleedBox、本文はK100、挿絵PNGはsRGB前提です（PNGに埋め込まれたカラープロファイルは読みません。Adobe RGBなどで書き出したPNGは色が変わることがあるため、sRGBで書き出してください）。変換はsRGB→Lab→プロファイルのB2A1 LUT（相対カラーメトリック）でDeviceCMYKに変換して埋め込み、透過は白背景に合成（SMaskなし、DeviceRGB/DeviceGrayなし）。ただしモノクロ二値・グレースケールの挿絵（全ピクセルR=G=B、グレースケールPNG含む）はプロファイル変換を通さずK版のみ（C=M=Y=0、黒はK100%）に保ちます（ver.1.20）。カラー挿絵は従来どおりプロファイル変換です。**挿絵は無劣化ではなくなります**（16bit PNGは8bit化もされます）。プロファイル埋め込みのためPDFは約0.4MB大きくなります。印刷条件はJapan Color 2001 Coated（コート紙、JC200103）です。印刷所ごとに受け付ける出力条件や入稿基準が異なるため、入稿前に印刷所へ確認してください。
 - 検証: 生成したPDF/X-1aは、オープンソースの検証ツール proof-pdf（PDF/X-1a:2001のチェック項目を実装）で、本文のみ・挿絵入りの両方とも警告なしで合格することを確認しています。ただしproof-pdfはcallas pdfToolboxやAcrobatプリフライトのような業界標準の検証ではなく、印刷所側の検証で弾かれない保証にはなりません。最終的には入稿先の基準確認が前提です。
 - フォントのサブセット化（常時ON）: 使ったグリフだけに源暎こぶり明朝を切り出して埋め込みます（グリフIDは保持、複合グリフの部品も含む）。ToUnicodeは維持されます。PDFが大幅に軽くなります。
 
