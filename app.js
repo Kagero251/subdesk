@@ -1,17 +1,19 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=127';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=127';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=127';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=127';
-import { loadState, writeState } from './storage.js?v=127';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=127';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=128';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=128';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=128';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=128';
+import { loadState, writeState } from './storage.js?v=128';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=128';
 
 
 
 let state = emptyState();
 const pageSize = () => document.getElementById('pageSize')?.value || 'A6';
-const layoutBody = (body, title) => pageSize() === 'B6'
-  ? layoutVertical(body, { charsPerColumn: 50, columnsPerPage: 20, chapterTitle: title })
-  : layoutVertical(body, { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: title });
+// The font is passed so halfwidth alphanumeric runs can be laid out with
+// proportional letter spacing (see vertical-pdf.js).
+const layoutBody = (body, title, font) => pageSize() === 'B6'
+  ? layoutVertical(body, { charsPerColumn: 50, columnsPerPage: 20, chapterTitle: title, font })
+  : layoutVertical(body, { charsPerColumn: 40, columnsPerPage: 15, chapterTitle: title, font });
 const $ = (id) => document.getElementById(id);
 const now = () => new Date().toISOString();
 const uid = () => state.nextId++;
@@ -669,7 +671,7 @@ function bind() {
       const { fontBytes, font } = await loadFont();
       const colo = work()?.colophon || {};
       const front = colo.noticePageText ? [{ type: 'notice', text: colo.noticePageText }, { type: 'blank' }] : [];
-      const bodyPages = chs.flatMap((c) => layoutBody(c.body || '　', c.title || '')
+      const bodyPages = chs.flatMap((c) => layoutBody(c.body || '　', c.title || '', font)
         .map((entry) => Array.isArray(entry)
           ? { columns: entry, chapterTitle: c.title || '' }
           : { ...entry, chapterTitle: c.title || '' }));
@@ -695,7 +697,7 @@ function bind() {
       const tocCount = tocGroups.length;
       let cursor = front.length + tocCount;
       const entries = chs.map((c) => {
-        const count = layoutBody(c.body || '　', c.title || '').length;
+        const count = layoutBody(c.body || '　', c.title || '', font).length;
         const entry = { title: c.title || '（無題の章）', page: cursor + 1 };
         cursor += count;
         return entry;
@@ -719,7 +721,7 @@ function bind() {
     toast('PDFを生成しています…');
     try {
       const { fontBytes, font } = await loadFont();
-      const pages = await resolveIllustrations(layoutBody(chapter().body || '　', chapter().title || ''));
+      const pages = await resolveIllustrations(layoutBody(chapter().body || '　', chapter().title || '', font));
       const count = await downloadPdf(pages, `${work()?.title || '作品'}-${chapter().title || '章'}`,
         { fontBytes, font, chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
       toast(count > 1 ? `縦書きPDFを${count}分割して出力しました` : '縦書きPDFを出力しました');

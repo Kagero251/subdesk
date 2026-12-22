@@ -120,6 +120,19 @@ const FULLWIDTH_ALNUM = /[Ａ-Ｚａ-ｚ０-９]/;
 const HALFWIDTH_ALNUM = /[A-Za-z0-9]/;
 const rotatesInVertical = (ch) =>
   !FULLWIDTH_ALNUM.test(ch) && (ROTATE.has(ch) || HALFWIDTH_ALNUM.test(ch));
+// Halfwidth alphanumerics and the halfwidth space form sideways runs whose
+// letter spacing follows the font's own advance widths (proportional, like
+// ordinary Latin typesetting) instead of one fixed cell per character.
+// Cell widths are measured in whole cells (1 = one Japanese character), so
+// a run of Latin text takes more or fewer cells than its character count.
+const HALFWIDTH_RUN = /[A-Za-z0-9 ]/;
+const isHalfwidthRun = (ch) => HALFWIDTH_RUN.test(ch);
+function cellWidth(ch, font) {
+  if (!font || !isHalfwidthRun(ch)) return 1;
+  const gid = font.cmap.get(ch.codePointAt(0));
+  if (gid === undefined) return 0.55;
+  return font.advances[gid] / font.unitsPerEm;
+}
 
 function parseMarkup(text) {
   // Returns tokens: {ch} | {ruby:{base:[ch], ruby:[ch]}} | {bouten:[ch]}
@@ -163,28 +176,36 @@ function parseMarkup(text) {
   return tokens;
 }
 
-function tokenCells(tok) {
-  if (tok.ch !== undefined) return [{ ch: tok.ch }];
-  if (tok.bouten) return tok.bouten.map((ch) => ({ ch, bouten: true }));
+function tokenCells(tok, font = null) {
+  if (tok.ch !== undefined) return [{ ch: tok.ch, w: cellWidth(tok.ch, font) }];
+  if (tok.bouten) return tok.bouten.map((ch) => ({ ch, bouten: true, w: cellWidth(ch, font) }));
+  const rubyBaseWidth = tok.ruby.base.reduce((a, ch) => a + cellWidth(ch, font), 0);
   return tok.ruby.base.map((ch, idx) => ({
     ch,
+    w: cellWidth(ch, font),
     ruby: idx === 0 ? tok.ruby.ruby : null,
-    rubyBaseLen: tok.ruby.base.length,
+    rubyBaseWidth,
   }));
 }
 
 export function layoutVertical(text, opts) {
-  const { charsPerColumn = 40, columnsPerPage = 15, chapterTitle = '' } = opts;
+  const { charsPerColumn = 40, columnsPerPage = 15, chapterTitle = '', font = null } = opts;
   const pages = [];
-  let page = [], column = [];
+  let page = [], column = [], colWidth = 0;
   if (chapterTitle) {
-    const titleChars = [...chapterTitle];
-    for (let i = 0; i < titleChars.length; i += 28) {
-      page.push(titleChars.slice(i, i + 28).map((ch) => ({ ch, title: true })));
+    // Title columns hold 28 cells' worth of width; halfwidth runs take
+    // their proportional width here too.
+    let line = [], lineWidth = 0;
+    for (const ch of chapterTitle) {
+      const w = cellWidth(ch, font);
+      if (line.length && lineWidth + w > 28) { page.push(line); line = []; lineWidth = 0; }
+      line.push({ ch, title: true, w });
+      lineWidth += w;
     }
+    if (line.length) page.push(line);
     page.push([{ ch: null }]);
   }
-  const flushColumn = () => { if (column.length) { page.push(column); column = []; } };
+  const flushColumn = () => { if (column.length) { page.push(column); column = []; colWidth = 0; } };
   const pushColumn = () => { flushColumn(); if (page.length >= columnsPerPage) { pages.push(page); page = []; } };
   const pushPage = () => { pushColumn(); if (page.length) { pages.push(page); page = []; } };
   for (const para of text.split('\n')) {
@@ -211,13 +232,23 @@ export function layoutVertical(text, opts) {
       pages.push({ type: 'blank', splitPoint: true });
       continue;
     }
-    if (para === '') { pushColumn(); column.push({ ch: null }); pushColumn(); continue; }
-    const cells = parseMarkup(para).flatMap(tokenCells);
+    if (para === '') { pushColumn(); column.push({ ch: null }); colWidth = 1; pushColumn(); continue; }
+    const cells = parseMarkup(para).flatMap((tok) => tokenCells(tok, font));
     let idx = 0;
     while (idx < cells.length) {
       const cell = cells[idx];
-      if (column.length >= charsPerColumn && (!NO_START.has(cell.ch) || column.length >= charsPerColumn + 2)) pushColumn();
+      const w = cell.w ?? 1;
+      // A halfwidth space that lands at the top of a wrapped column is
+      // dropped, as in ordinary Latin typesetting (a space at the very
+      // start of a paragraph is kept).
+      if (cell.ch === ' ' && !column.length && idx > 0) { idx++; continue; }
+      if (column.length && colWidth + w > charsPerColumn + 1e-9
+          && !(NO_START.has(cell.ch) && colWidth < charsPerColumn + 2 - 1e-9)) {
+        pushColumn();
+        continue;
+      }
       column.push(cell);
+      colWidth += w;
       idx++;
     }
     pushColumn();
@@ -280,6 +311,40 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
     const e = x - cy * sc, f = y + cx * sc;
     return `BT /F1 ${size} Tf 0 -1 1 0 ${e.toFixed(2)} ${f.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
   };
+  // Sideways halfwidth runs are placed like ordinary Latin text rotated
+  // 90 degrees clockwise: a shared baseline, each glyph's origin spaced by
+  // its own advance width. originY is where the glyph's advance starts
+  // (the top of its slice of the column); the glyph extends downward.
+  // The baseline sits 0.35em left of the column centre, so capitals are
+  // centred much as the old bbox-centred placement had them, while
+  // lowercase and descenders keep a true common baseline.
+  const glyphCmdRun = (ch, baselineX, originY, size) => {
+    const gid = gidOf(ch);
+    if (collectOnly || ch === ' ') return '';
+    return `BT /F1 ${size} Tf 0 -1 1 0 ${baselineX.toFixed(2)} ${originY.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
+  };
+  // Ruby text beside a base whose total width is rubyBaseWidth cells.
+  // centreX is the centre of the ruby column; halfwidth run characters in
+  // the ruby advance proportionally, everything else one ruby cell each.
+  const drawRuby = (cmds, ruby, centreX, centreY, rubySize, rubyAdvance, uprightDy, adjust) => {
+    const widths = ruby.map((rch) => cellWidth(rch, font));
+    const total = widths.reduce((a, w) => a + w, 0) * rubyAdvance;
+    let cum = 0;
+    const startY = centreY + total / 2;
+    ruby.forEach((rch, rj) => {
+      if (isHalfwidthRun(rch)) {
+        cmds.push(glyphCmdRun(rch, centreX - rubySize * 0.35, startY - cum, rubySize));
+      } else if (rotatesInVertical(rch)) {
+        cmds.push(glyphCmd(rch, centreX, startY - cum - rubyAdvance / 2 + rubySize * 0.06, rubySize, true));
+      } else {
+        let rdx = -rubySize / 2, rdy = uprightDy;
+        if (adjust && PUNCT.has(rch)) { rdx += rubySize * 0.58; rdy += rubySize * 0.59; }
+        if (adjust && SMALL.has(rch)) { rdx += rubySize * 0.05; rdy += rubySize * 0.17; }
+        cmds.push(glyphCmd(rch, centreX + rdx, startY - cum + rdy, rubySize));
+      }
+      cum += widths[rj] * rubyAdvance;
+    });
+  };
   // Illustration pages carry a prepared image (see export.js); assign each
   // unique image an XObject resource name, shared when reused.
   const imageResources = new Map(); // image object -> resource name
@@ -325,40 +390,40 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
       drawHorizontal(folio, hiddenX, 3 * MM + 5 * MM, 7);
       if (pageEntry.type === 'notice' && pageEntry.text) {
         const lines = pageEntry.text.split('\n');
-        const lineCells = lines.map((l) => parseMarkup(l).flatMap(tokenCells));
+        const lineCells = lines.map((l) => parseMarkup(l).flatMap((tok) => tokenCells(tok, font)));
+        const lineWidths = lineCells.map((cells) => cells.reduce((a, c) => a + (c.w ?? 1), 0));
         const size = 9, adv = 9, linePitch = 14;
-        const maxLen = Math.max(...lineCells.map((c) => c.length), 1);
+        const maxLen = Math.max(...lineWidths, 1);
         const scale = Math.min(1, (40 * adv) / (maxLen * adv), (15 * linePitch) / (lines.length * linePitch));
         const fs = size * scale, fa = adv * scale, fp = linePitch * scale;
         const blockW = (lines.length - 1) * fp;
         const startX = pageW / 2 + blockW / 2;
         lineCells.forEach((cells, li) => {
-          const startY = pageH / 2 + (cells.length * fa) / 2;
+          const startY = pageH / 2 + (lineWidths[li] * fa) / 2;
           const colX = startX - li * fp;
-          cells.forEach((cell, ri) => {
+          let yOff = 0;
+          cells.forEach((cell) => {
+            const w = cell.w ?? 1;
+            const cellTop = startY - yOff * fa;
+            yOff += w;
             const ch = cell.ch;
-            if (!ch || ch === ' ' || ch === '　') return;
-            // Same orientation rule as the body: fullwidth alphanumerics
-            // upright, halfwidth alphanumerics (and ROTATE symbols) sideways.
-            if (rotatesInVertical(ch)) {
+            if (!ch || ch === '　') return;
+            // Same orientation and spacing rules as the body: fullwidth
+            // alphanumerics upright, halfwidth runs sideways with
+            // proportional letter spacing, ROTATE symbols sideways.
+            if (isHalfwidthRun(ch)) {
+              cmds.push(glyphCmdRun(ch, colX - fs * 0.35, cellTop, fs));
+            } else if (rotatesInVertical(ch)) {
               cmds.push(glyphCmd(ch, colX + (ch === '「' ? fs * 0.16 : 0),
-                startY - ri * fa - fa / 2 + fs * (ch === '「' ? -0.14 : DOWN_SYMBOL.has(ch) ? -0.02 : 0.06), fs, true));
+                cellTop - fa / 2 + fs * (ch === '「' ? -0.14 : DOWN_SYMBOL.has(ch) ? -0.02 : 0.06), fs, true));
             } else {
-              cmds.push(glyphCmd(ch, colX - fs / 2, startY - ri * fa - fs * 0.82, fs));
+              cmds.push(glyphCmd(ch, colX - fs / 2, cellTop - fs * 0.82, fs));
             }
-            if (cell.bouten) cmds.push(glyphCmd('・', colX + fs * 0.55, startY - ri * fa - fs * 0.82, fs * 0.6));
+            if (cell.bouten) cmds.push(glyphCmd('・', colX + fs * 0.55, cellTop - (w * fa) / 2 - fs * 0.32, fs * 0.6));
             if (cell.ruby) {
               const rs = fs / 2, ra = fa / 2;
-              const centerY = startY - ri * fa - (cell.rubyBaseLen * fa) / 2;
-              const rubyStartY = centerY + (cell.ruby.length * ra) / 2;
-              cell.ruby.forEach((rch, rj) => {
-                if (rotatesInVertical(rch)) {
-                  cmds.push(glyphCmd(rch, colX + fs * 0.48 + rs / 2,
-                    rubyStartY - rj * ra - ra / 2 + rs * 0.06, rs, true));
-                } else {
-                  cmds.push(glyphCmd(rch, colX + fs * 0.48, rubyStartY - rj * ra - rs * 0.82 - fs * 0.02, rs));
-                }
-              });
+              const centreY = cellTop - ((cell.rubyBaseWidth ?? 1) * fa) / 2;
+              drawRuby(cmds, cell.ruby, colX + fs * 0.48 + rs / 2, centreY, rs, ra, -rs * 0.82 - fs * 0.02, false);
             }
           });
         });
@@ -461,12 +526,18 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
       : pageW - 16 * MM - bodySize / 2;
     page.forEach((column, ci) => {
       const x = firstColX - ci * pitch;
-      column.forEach((cell, ri) => {
+      let yOff = 0; // in cells; halfwidth runs advance by their own width
+      column.forEach((cell) => {
+        const w = cell.w ?? 1;
+        const cellOff = yOff;
+        yOff += w;
         if (!cell.ch) return;
         if (cell.title) {
           const titleSize = 12, titleAdvance = 12;
-          const yTop = topY - 2 * advance - ri * titleAdvance;
-          if (rotatesInVertical(cell.ch)) {
+          const yTop = topY - 2 * advance - cellOff * titleAdvance;
+          if (isHalfwidthRun(cell.ch)) {
+            cmds.push(glyphCmdRun(cell.ch, x - titleSize * 0.35, yTop, titleSize));
+          } else if (rotatesInVertical(cell.ch)) {
             cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? titleSize * 0.16 : 0), yTop - titleAdvance / 2 + titleSize * (cell.ch === '「' ? -0.14 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), titleSize, true));
           } else {
             let tdx = -titleSize / 2, tdy = -titleSize * 0.82;
@@ -478,37 +549,30 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
           }
           return;
         }
-        const yTop = topY - ri * advance;
-        let dx = -bodySize / 2, dy = -bodySize * 0.82;
-        if (PUNCT.has(cell.ch)) { dx += bodySize * 0.58; dy += bodySize * 0.53 + bodySize * 0.06; }
-        if (UPRIGHT_SYMBOL.has(cell.ch)) dy += bodySize * 0.06;
-        if (DOWN_SYMBOL.has(cell.ch)) dy -= bodySize * 0.08;
-        if (SMALL.has(cell.ch)) { dx += bodySize * 0.05; dy += bodySize * 0.17; }
-        const rotate = rotatesInVertical(cell.ch);
-        if (rotate) cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? bodySize * 0.16 : 0), yTop - advance / 2 + bodySize * (cell.ch === '「' ? -0.14 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), bodySize, true));
-        else cmds.push(glyphCmd(cell.ch, x + dx, yTop + dy, bodySize));
+        const yTop = topY - cellOff * advance;
+        if (isHalfwidthRun(cell.ch)) {
+          cmds.push(glyphCmdRun(cell.ch, x - bodySize * 0.35, yTop, bodySize));
+        } else if (rotatesInVertical(cell.ch)) {
+          cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? bodySize * 0.16 : 0), yTop - advance / 2 + bodySize * (cell.ch === '「' ? -0.14 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), bodySize, true));
+        } else {
+          let dx = -bodySize / 2, dy = -bodySize * 0.82;
+          if (PUNCT.has(cell.ch)) { dx += bodySize * 0.58; dy += bodySize * 0.53 + bodySize * 0.06; }
+          if (UPRIGHT_SYMBOL.has(cell.ch)) dy += bodySize * 0.06;
+          if (DOWN_SYMBOL.has(cell.ch)) dy -= bodySize * 0.08;
+          if (SMALL.has(cell.ch)) { dx += bodySize * 0.05; dy += bodySize * 0.17; }
+          cmds.push(glyphCmd(cell.ch, x + dx, yTop + dy, bodySize));
+        }
         if (cell.bouten) {
           const ds = bodySize * 0.6, dsc = ds / font.unitsPerEm;
           const dbg = font.bboxes[gidOf('・')] || { xMin: 418, yMin: 295, xMax: 606, yMax: 483 };
           const dcx = (dbg.xMin + dbg.xMax) / 2 * dsc, dcy = (dbg.yMin + dbg.yMax) / 2 * dsc;
-          cmds.push(glyphCmd('・', x + bodySize * 0.77 - dcx, yTop - advance / 2 - dcy, ds));
+          cmds.push(glyphCmd('・', x + bodySize * 0.77 - dcx, yTop - (w * advance) / 2 - dcy, ds));
         }
         if (cell.ruby) {
           const rubySize = bodySize / 2, rubyAdvance = advance / 2;
-          const baseLen = cell.rubyBaseLen;
-          const rubyLen = cell.ruby.length;
-          const centerY = yTop - (baseLen * advance) / 2;
-          const startRubyY = centerY + (rubyLen * rubyAdvance) / 2;
-          cell.ruby.forEach((rch, rj) => {
-            if (rotatesInVertical(rch)) {
-              cmds.push(glyphCmd(rch, x + bodySize * 0.48 + rubySize / 2, startRubyY - rj * rubyAdvance - rubyAdvance / 2 + rubySize * 0.06, rubySize, true));
-            } else {
-              let rdx = bodySize * 0.48, rdy = -rubySize * 0.82 + bodySize * 0.06;
-              if (PUNCT.has(rch)) { rdx += rubySize * 0.58; rdy += rubySize * 0.59; }
-              if (SMALL.has(rch)) { rdx += rubySize * 0.05; rdy += rubySize * 0.17; }
-              cmds.push(glyphCmd(rch, x + rdx, startRubyY - rj * rubyAdvance + rdy, rubySize));
-            }
-          });
+          const centreY = yTop - ((cell.rubyBaseWidth ?? 1) * advance) / 2;
+          drawRuby(cmds, cell.ruby, x + bodySize * 0.48 + rubySize / 2, centreY,
+            rubySize, rubyAdvance, -rubySize * 0.82 + bodySize * 0.06, true);
         }
       });
     });
