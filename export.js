@@ -48,9 +48,9 @@ export function colophonLines(work) {
   const contactRows = (colo.contactRows || []).filter((r) => r.value);
   if (contactRows.length) for (const row of contactRows) lines.push({ text: `${row.label}　${row.value}` });
   else if (work?.contact) lines.push({ text: `連絡先　${work.contact}` });
-  for (const [id, text] of NOTICE_PRESETS) if ((colo.notices || []).includes(id)) lines.push({ text, size: 5 });
-  for (const n of colo.notices || []) if (n && !NOTICE_PRESETS.some(([id]) => id === n)) lines.push({ text: n, size: 5 });
-  if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 5 });
-  for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 5 });
+  for (const [id, text] of NOTICE_PRESETS) if ((colo.notices || []).includes(id)) lines.push({ text, size: 3 });
+  for (const n of colo.notices || []) if (n && !NOTICE_PRESETS.some(([id]) => id === n)) lines.push({ text: n, size: 3 });
+  if (colo.adult) for (const text of ADULT_NOTICES) lines.push({ text, size: 3 });
+  for (const text of String(colo.freeNotice || '').split('\n')) if (text.trim()) lines.push({ text: text.trim(), size: 3 });
   return lines;
 }
