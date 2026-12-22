@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng } from './vertical-pdf.js?v=112';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration } from './export.js?v=112';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=112';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=112';
-import { loadState, writeState } from './storage.js?v=112';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=112';
+import { layoutVertical, buildVerticalPdf, parsePng, splitPages } from './vertical-pdf.js?v=113';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration } from './export.js?v=113';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=113';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=113';
+import { loadState, writeState } from './storage.js?v=113';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=113';
 
 
 
@@ -87,7 +87,7 @@ const localHasData = () => {
   if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
-  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length) return true;
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank) return true;
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
@@ -158,7 +158,7 @@ window.addEventListener('pagehide', () => flushSave());
 
 // ---------- helpers ----------
 export function countChars(text) {
-  return [...String(text ?? '').replace(/^\s*\[\[(?:改ページ|挿絵:[^\]]+)\]\]\s*$/gm, '')
+  return [...String(text ?? '').replace(/^\s*\[\[(?:改ページ|白紙|挿絵:[^\]]+)\]\]\s*$/gm, '')
     .replace(/[｜|]([^《<]+)[《<][^》>]*[》>]/g, '$1')
     .replace(/([一-鿿々]+)[《<][^》>]*[》>]/g, '$1')
     .replace(/《《([^》]+)》》/g, '$1')
@@ -276,6 +276,7 @@ function render() {
   $('progressSummary').textContent = `この作品の累計 ${total}字 ／ 記録 ${workProgress.length}件`;
   $('progressList').innerHTML = [...workProgress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
+  $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
   const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
@@ -375,6 +376,21 @@ async function resolveIllustrations(pages) {
   return out;
 }
 
+// Build and download the PDF, splitting at [[白紙]] pages when the setting
+// is on. Returns how many files were downloaded.
+async function downloadPdf(pages, baseName, buildOpts) {
+  const segments = splitPages(pages, !!state.splitPdfAtBlank);
+  if (!segments.length) throw new Error('出力するページがありません');
+  for (let i = 0; i < segments.length; i++) {
+    const pdf = buildVerticalPdf({ ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset });
+    const name = segments.length > 1 ? `${baseName}-${i + 1}.pdf` : `${baseName}.pdf`;
+    download(name, new Blob([pdf], { type: 'application/pdf' }));
+    // Give the browser a moment between downloads so none are dropped.
+    if (i + 1 < segments.length) await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return segments.length;
+}
+
 function bind() {
   document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
   document.querySelectorAll('.subtabs button').forEach((b) => b.onclick = () => {
@@ -425,6 +441,8 @@ function bind() {
   $('rubyBtn').onclick = () => wrapSelection('｜', '《るび》');
   $('boutenBtn').onclick = () => wrapSelection('《《', '》》');
   $('pageBreakBtn').onclick = () => insertCommandLine('[[改ページ]]');
+  $('blankPageBtn').onclick = () => insertCommandLine('[[白紙]]');
+  $('splitPdfAtBlank').onchange = (e) => { state.splitPdfAtBlank = e.target.checked; save(); };
   $('illustrationBtn').onclick = () => {
     const imgs = state.images || [];
     if (!imgs.length) { toast('先に下の挿絵欄からPNGを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
@@ -671,9 +689,9 @@ function bind() {
         entryIndex += group.length;
       }
       const pages = await resolveIllustrations([...front, ...tocPages, ...bodyPages, { type: 'colophon', lines }]);
-      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages, workTitle: work()?.title || '', pageSize: pageSize() });
-      download(`${work()?.title || '作品'}-全文.pdf`, new Blob([pdf], { type: 'application/pdf' }));
-      toast('作品全体の縦書きPDFを出力しました');
+      const count = await downloadPdf(pages, `${work()?.title || '作品'}-全文`,
+        { fontBytes, font, fontStream, workTitle: work()?.title || '', pageSize: pageSize() });
+      toast(count > 1 ? `作品全体の縦書きPDFを${count}分割して出力しました` : '作品全体の縦書きPDFを出力しました');
       releaseFont();
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };
@@ -683,10 +701,9 @@ function bind() {
     try {
       const { fontBytes, font, fontStream } = await loadFont();
       const pages = await resolveIllustrations(layoutBody(chapter().body || '　', chapter().title || ''));
-      const pdf = buildVerticalPdf({ fontBytes, font, fontStream, pages,
-        chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
-      download(`${work()?.title || '作品'}-${chapter().title || '章'}.pdf`, new Blob([pdf], { type: 'application/pdf' }));
-      toast('縦書きPDFを出力しました');
+      const count = await downloadPdf(pages, `${work()?.title || '作品'}-${chapter().title || '章'}`,
+        { fontBytes, font, fontStream, chapterTitle: chapter().title || '', workTitle: work()?.title || '', pageSize: pageSize() });
+      toast(count > 1 ? `縦書きPDFを${count}分割して出力しました` : '縦書きPDFを出力しました');
       releaseFont();
     } catch (err) { toast(`PDF生成に失敗しました: ${err.message}`); }
   };

@@ -194,6 +194,16 @@ export function layoutVertical(text, opts) {
       pages.push({ type: 'illustration', name: illus[1].trim() });
       continue;
     }
+    if (command === '[[白紙]]') {
+      // A completely blank page with a hidden folio, like an illustration.
+      // splitPoint marks it as coming from this command, so PDF splitting
+      // (when enabled) happens only here — not at the blank after the
+      // notice page or at blank pages made with [[改ページ]].
+      flushColumn();
+      if (page.length) { pages.push(page); page = []; }
+      pages.push({ type: 'blank', splitPoint: true });
+      continue;
+    }
     if (para === '') { pushColumn(); column.push({ ch: null }); pushColumn(); continue; }
     const cells = parseMarkup(para).flatMap(tokenCells);
     let idx = 0;
@@ -209,7 +219,31 @@ export function layoutVertical(text, opts) {
   return pages;
 }
 
-export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6' }) {
+// Split a page list at [[白紙]] command pages for multi-file PDF output.
+// The blank pages themselves are dropped; each segment keeps the pageOffset
+// it had in the unsplit sequence so folios (and odd/even sides) stay as the
+// table of contents expects. Blank pages from other sources (the one after
+// the notice page, or [[改ページ]] blanks, which are plain column pages)
+// never split. Empty segments (blank at the very start/end, or consecutive
+// blanks) are skipped.
+export function splitPages(pages, enabled) {
+  if (!enabled) return [{ pages, pageOffset: 0 }];
+  const segments = [];
+  let current = [], currentOffset = 0;
+  pages.forEach((pageEntry, i) => {
+    if (!Array.isArray(pageEntry) && pageEntry.type === 'blank' && pageEntry.splitPoint) {
+      if (current.length) segments.push({ pages: current, pageOffset: currentOffset });
+      current = [];
+      currentOffset = i + 1;
+      return;
+    }
+    current.push(pageEntry);
+  });
+  if (current.length) segments.push({ pages: current, pageOffset: currentOffset });
+  return segments;
+}
+
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0 }) {
   const pageW = (pageSize === 'B6' ? 134 : 111) * MM, pageH = (pageSize === 'B6' ? 188 : 154) * MM;
   const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
   const bodySize = 9, advance = 9, pitch = 14;
@@ -245,13 +279,16 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     const page = Array.isArray(pageEntry) ? pageEntry : pageEntry.columns;
     const pageChapterTitle = Array.isArray(pageEntry) ? chapterTitle : (pageEntry.chapterTitle ?? chapterTitle);
     const cmds = [];
-    const odd = pi % 2 === 0;
+    // pageOffset keeps folio numbers (and odd/even sides) continuous with
+    // the unsplit sequence when this PDF is one part of a split output.
+    const pageIndex = pi + pageOffset;
+    const odd = pageIndex % 2 === 0;
     // Header in the top margin: baseline 12mm from the paper edge, fore-edge side.
     // Odd pages: fore-edge is left. Even pages: fore-edge is right.
     const headSize = 7.5;
     const headY = pageH - 12 * MM;
     const head = odd ? pageChapterTitle : workTitle;
-    const folio = String(pi + 1);
+    const folio = String(pageIndex + 1);
     const folioCenterX = odd ? 17 * MM : pageW - 17 * MM;
     const textWidth = (t, size) => [...t].reduce((a, ch) => a + (font.advances[font.cmap.get(ch.codePointAt(0)) ?? 0] / font.unitsPerEm) * size, 0);
     const drawHorizontal = (t, startX, y, size) => {
