@@ -1,31 +1,31 @@
 // sRGB -> CMYK conversion through a real ICC output profile
-// (JapanColor2011Coated.icc, Japan Color 2011 Coated, JPMA / X-Rite).
+// (JapanColor2001Uncoated.icc, Japan Color 2001 Uncoated).
 //
 // The profile is used unaltered: it is embedded as-is in the PDF/X-1a
 // OutputIntent, and its B2A1 (relative colorimetric) LUT drives the
-// illustration conversion here. Licence (ICC Profile Registry):
-// "This profile is made available by JPMA, with permission of X-Rite,
-// Incorporated and may be used, embedded, exchanged, and shared without
-// restriction. However, it may not be altered, or sold ... without
-// written permission of X-Rite."
+// illustration conversion here. Copyright 2002 Adobe Systems, Inc.
+// Distributed under the Adobe Color Profile Bundling Agreement, which
+// permits distribution standalone, embedded in digital image files, and
+// bundled with application software subject to its Section 3 terms
+// (see JapanColor2001Uncoated-LICENSE.txt). The profile must not be
+// modified, and must be referenced by its ICC profile description string.
 //
 // Conversion path: sRGB (assumed source, PNGs carry no profile handling
 // here) -> XYZ D65 -> Bradford adaptation to D50 -> CIELAB (ICC PCS) ->
 // profile input tables -> CLUT (trilinear) -> output tables -> CMYK.
 
-export const CMYK_PROFILE_NAME = 'Japan Color 2011 Coated';
-export const CMYK_PROFILE_FILE = 'JapanColor2011Coated.icc';
-// Fallback if the bundled file is not on the server yet (e.g. only the
-// text files were published). The registry serves it with CORS enabled.
-export const CMYK_PROFILE_URL =
-  'https://registry.color.org/profile-registry/profiles/JapanColor2011Coated.icc';
+export const CMYK_PROFILE_NAME = 'Japan Color 2001 Uncoated';
+export const CMYK_PROFILE_FILE = 'JapanColor2001Uncoated.icc';
+// No fallback URL: this profile is not in the ICC Profile Registry, so
+// the bundled file (distributed under the Adobe bundling agreement) is
+// the only source. It must be published alongside the app.
 
 let profileCache = null;
 
 export async function loadCmykProfile() {
   if (profileCache) return profileCache;
   const errors = [];
-  for (const url of [CMYK_PROFILE_FILE, CMYK_PROFILE_URL]) {
+  for (const url of [CMYK_PROFILE_FILE]) {
     try {
       const res = await fetch(url, { cache: 'no-cache' });
       if (!res.ok) { errors.push(`${url}: ${res.status}`); continue; }

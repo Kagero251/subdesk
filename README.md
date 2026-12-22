@@ -1,4 +1,4 @@
-# サブデスク（ブラウザ版） ver.1.17
+# サブデスク（ブラウザ版） ver.1.18
 
 Museに依存しないサブデスク。ブラウザで動くPWA。公開先は https://kagero251.github.io/subdesk/ （空のアプリのみ公開、原稿データは端末内保存）。
 
@@ -56,9 +56,9 @@ PWAとIndexedDBは `https://` か `localhost` で動きます。
 
 PDF/X-1aは挿絵欄のチェックボックスでON/OFFできます（既定はOFF、従来どおり）。フォントのサブセット化は常時ONです。
 
-- PDF/X-1a形式で出力（ver.1.17で実プロファイル化）: PDF 1.3、GTS_PDFXVersion (PDF/X-1:2001) / GTS_PDFXConformance (PDF/X-1a:2001)、Trapped、/ID、OutputIntent（DestOutputProfileにJapan Color 2011 Coatedの実ICCプロファイルを無改変で埋め込み）、TrimBox/BleedBox、本文はK100、挿絵PNGはsRGB→Lab→プロファイルのB2A1 LUT（相対カラーメトリック）でDeviceCMYKに変換して埋め込み、透過は白背景に合成（SMaskなし、DeviceRGB/DeviceGrayなし）。**挿絵は無劣化ではなくなります**（16bit PNGは8bit化もされます）。プロファイル埋め込みのためPDFは約1.6MB大きくなります。印刷条件はJapan Color 2011 Coated（コート紙）です。印刷所ごとに受け付ける出力条件や入稿基準が異なるため、入稿前に印刷所へ確認してください。
+- PDF/X-1a形式で出力（ver.1.17で実プロファイル化、ver.1.18でJapan Color 2001 Uncoatedに置き換え）: PDF 1.3、GTS_PDFXVersion (PDF/X-1:2001) / GTS_PDFXConformance (PDF/X-1a:2001)、Trapped、/ID、OutputIntent（DestOutputProfileにJapan Color 2001 Uncoatedの実ICCプロファイルを無改変で埋め込み）、TrimBox/BleedBox、本文はK100、挿絵PNGはsRGB→Lab→プロファイルのB2A1 LUT（相対カラーメトリック）でDeviceCMYKに変換して埋め込み、透過は白背景に合成（SMaskなし、DeviceRGB/DeviceGrayなし）。**挿絵は無劣化ではなくなります**（16bit PNGは8bit化もされます）。プロファイル埋め込みのためPDFは約0.4MB大きくなります。印刷条件はJapan Color 2001 Uncoated（上質紙などの非塗工紙、JC200104）です。印刷所ごとに受け付ける出力条件や入稿基準が異なるため、入稿前に印刷所へ確認してください。
 - フォントのサブセット化（常時ON）: 使ったグリフだけに源暎こぶり明朝を切り出して埋め込みます（グリフIDは保持、複合グリフの部品も含む）。ToUnicodeは維持されます。PDFが大幅に軽くなります。
 
-### Japan Color 2011 Coated ICCプロファイルのライセンス
+### Japan Color 2001 Uncoated ICCプロファイルのライセンス
 
-`JapanColor2011Coated.icc` はICC Profile Registry（https://registry.color.org/profile-registry/JapanColor2011Coated ）から取得した無改変のファイルです。Copyright: X-Rite, Inc.。ライセンス: "This profile is made available by JPMA, with permission of X-Rite, Incorporated and may be used, embedded, exchanged, and shared without restriction. However, it may not be altered, or sold (whether standing alone or incorporated into commercial products) without written permission of X-Rite."（制限なく使用・埋め込み・交換・共有できますが、改変と販売はX-Riteの書面許可が必要です。）同梱ファイルがサーバーにない場合は、アプリがICC Profile Registryから同じファイルを取得します。
+`JapanColor2001Uncoated.icc` は無改変のファイルです。Copyright 2002 Adobe Systems, Inc.。Adobe Color Profile Bundling Agreement（http://www.adobe.com/support/downloads/iccprofiles/icc_eula_mac_dist.html ）により、単体配布・デジタル画像ファイルへの埋め込み・自作アプリケーションへの同梱が、同契約第3条の条件（利用者へのライセンス提示、Adobeに関する保証の否認と責任の排除、Adobeの著作権表示の保持など）を満たす場合に許可されています。プロファイルの改変は禁止で、参照はICCプロファイルの説明文字列（Japan Color 2001 Uncoated）によります。条件の要約と著作権表示は `JapanColor2001Uncoated-LICENSE.txt` にあります。このプロファイルはICC Profile Registryにはないため、フォールバック取得はなく、同梱ファイルが唯一の入手元です。

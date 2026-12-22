@@ -8,11 +8,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=117">
+<link rel="stylesheet" href="style.css?v=118">
 </head>
 <body>
 <header>
-  <div class="brand">サブデスク <span>ver.1.17</span></div>
+  <div class="brand">サブデスク <span>ver.1.18</span></div>
   <div class="header-actions">
     <button id="exportBtn" type="button">書き出し</button>
     <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/json,.json" hidden></label>
@@ -55,8 +55,8 @@
       </div>
       <div id="illustrationList" class="list"></div>
       <label style="display:block;margin:10px 0"><input type="checkbox" id="splitPdfAtBlank"> 挿入した白紙の前後でPDFを分割</label>
-      <label style="display:block;margin:10px 0"><input type="checkbox" id="pdfxExport"> PDF/X-1a形式で出力（Japan Color 2011 Coated）</label>
-      <p class="muted">PDF/X-1aはJapan Color 2011 Coatedの実プロファイルで色をCMYKに変換します（挿絵は無劣化ではなくなり、透過は白背景に合成されます。プロファイル埋め込みのためPDFは約1.6MB大きくなります）。入稿可否は印刷所の基準にもよるので、事前に確認してください。</p>
+      <label style="display:block;margin:10px 0"><input type="checkbox" id="pdfxExport"> PDF/X-1a形式で出力（Japan Color 2001 Uncoated）</label>
+      <p class="muted">PDF/X-1aはJapan Color 2001 Uncoatedの実プロファイルで色をCMYKに変換します（挿絵は無劣化ではなくなり、透過は白背景に合成されます。プロファイル埋め込みのためPDFは約0.4MB大きくなります）。入稿可否は印刷所の基準にもよるので、事前に確認してください。</p>
       <p class="muted">本文に [[挿絵:名前]] とだけ書いた行があると、PDFで全面挿絵ページ（隠しノンブル）になります。[[白紙]] の行は完全白紙ページ（隠しノンブル）、[[改ページ]] の行は通常ノンブルで改ページします。上のチェックを入れると、PDF出力時に [[白紙]] の前後でファイルを分割します（白紙自体は含まれず、ノンブルは通し番号のまま）。注意書きの後の白紙や改ページの白紙では分割しません。挿絵は全データ書き出しとDropbox同期にも含まれます（枚数が多いと同期が重くなります）。</p>
     </details>
     <div class="row output-row">
@@ -155,6 +155,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=117"></script>
+<script type="module" src="app.js?v=118"></script>
 </body>
 </html>
