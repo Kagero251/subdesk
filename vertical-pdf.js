@@ -259,7 +259,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const blockHeight = 22 + 18 + totalLines * 15 + 12;
         let y = Math.min(pageH - 24 * MM, 11 * MM + blockHeight);
         const rule = (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
-        if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + (pageEntry.workSubtitle ? 31.5 : 22), 15); }
+        if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + (pageEntry.workSubtitle ? 35 : 22), 15); }
         if (pageEntry.workSubtitle) { drawHorizontal(pageEntry.workSubtitle, x0, y + 24, 8); }
         rule(y + 14); y -= 4;
         drawHorizontal('目　次', x0, y, 13); y -= 18;
