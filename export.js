@@ -1,5 +1,5 @@
-import { parseTtfCmap } from './vertical-pdf.js?v=101';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=101';
+import { parseTtfCmap } from './vertical-pdf.js?v=102';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=102';
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -35,8 +35,8 @@ export function releaseFont() { fontCache = null; }
 // Build colophon lines for the whole-work PDF from a work's colophon settings.
 export function colophonLines(work) {
   const colo = work?.colophon || {};
-  const lines = [{ text: work?.title || '', size: 16, gap: 26 }];
-  if (colo.subtitle) lines.push({ text: colo.subtitle, size: 12.5, gap: 19 });
+  const lines = [{ text: work?.title || '', size: 16, gap: 20 }];
+  if (colo.subtitle) lines.push({ text: colo.subtitle, size: 8, gap: 14 });
   lines.push({ text: '' });
   for (const issue of colo.issues || []) if (issue.date || issue.note) lines.push({ text: [issue.date, issue.note].filter(Boolean).join('　') });
   const publishRows = (colo.publishRows || []).filter((r) => r.value);
