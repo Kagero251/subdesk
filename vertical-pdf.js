@@ -114,6 +114,12 @@ const PUNCT = new Set([...'、。．，']);
 const SMALL = new Set([...'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ']);
 const UPRIGHT_SYMBOL = new Set([...'！？：；・']);
 const DOWN_SYMBOL = new Set([...'？！「（『']);
+// Fullwidth alphanumerics stand upright, one per cell, like kanji/kana;
+// halfwidth alphanumerics lie sideways (rotated 90 degrees) as before.
+const FULLWIDTH_ALNUM = /[Ａ-Ｚａ-ｚ０-９]/;
+const HALFWIDTH_ALNUM = /[A-Za-z0-9]/;
+const rotatesInVertical = (ch) =>
+  !FULLWIDTH_ALNUM.test(ch) && (ROTATE.has(ch) || HALFWIDTH_ALNUM.test(ch));
 
 function parseMarkup(text) {
   // Returns tokens: {ch} | {ruby:{base:[ch], ruby:[ch]}} | {bouten:[ch]}
@@ -332,14 +338,26 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
           cells.forEach((cell, ri) => {
             const ch = cell.ch;
             if (!ch || ch === ' ' || ch === '　') return;
-            cmds.push(glyphCmd(ch, colX - fs / 2, startY - ri * fa - fs * 0.82, fs));
+            // Same orientation rule as the body: fullwidth alphanumerics
+            // upright, halfwidth alphanumerics (and ROTATE symbols) sideways.
+            if (rotatesInVertical(ch)) {
+              cmds.push(glyphCmd(ch, colX + (ch === '「' ? fs * 0.16 : 0),
+                startY - ri * fa - fa / 2 + fs * (ch === '「' ? -0.14 : DOWN_SYMBOL.has(ch) ? -0.02 : 0.06), fs, true));
+            } else {
+              cmds.push(glyphCmd(ch, colX - fs / 2, startY - ri * fa - fs * 0.82, fs));
+            }
             if (cell.bouten) cmds.push(glyphCmd('・', colX + fs * 0.55, startY - ri * fa - fs * 0.82, fs * 0.6));
             if (cell.ruby) {
               const rs = fs / 2, ra = fa / 2;
               const centerY = startY - ri * fa - (cell.rubyBaseLen * fa) / 2;
               const rubyStartY = centerY + (cell.ruby.length * ra) / 2;
               cell.ruby.forEach((rch, rj) => {
-                cmds.push(glyphCmd(rch, colX + fs * 0.48, rubyStartY - rj * ra - rs * 0.82 - fs * 0.02, rs));
+                if (rotatesInVertical(rch)) {
+                  cmds.push(glyphCmd(rch, colX + fs * 0.48 + rs / 2,
+                    rubyStartY - rj * ra - ra / 2 + rs * 0.06, rs, true));
+                } else {
+                  cmds.push(glyphCmd(rch, colX + fs * 0.48, rubyStartY - rj * ra - rs * 0.82 - fs * 0.02, rs));
+                }
               });
             }
           });
@@ -448,7 +466,7 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
         if (cell.title) {
           const titleSize = 12, titleAdvance = 12;
           const yTop = topY - 2 * advance - ri * titleAdvance;
-          if (ROTATE.has(cell.ch) || /[A-Za-z0-9]/.test(cell.ch)) {
+          if (rotatesInVertical(cell.ch)) {
             cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? titleSize * 0.16 : 0), yTop - titleAdvance / 2 + titleSize * (cell.ch === '「' ? -0.14 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), titleSize, true));
           } else {
             let tdx = -titleSize / 2, tdy = -titleSize * 0.82;
@@ -466,7 +484,7 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
         if (UPRIGHT_SYMBOL.has(cell.ch)) dy += bodySize * 0.06;
         if (DOWN_SYMBOL.has(cell.ch)) dy -= bodySize * 0.08;
         if (SMALL.has(cell.ch)) { dx += bodySize * 0.05; dy += bodySize * 0.17; }
-        const rotate = ROTATE.has(cell.ch) || /[A-Za-z0-9]/.test(cell.ch);
+        const rotate = rotatesInVertical(cell.ch);
         if (rotate) cmds.push(glyphCmd(cell.ch, x + (cell.ch === '「' ? bodySize * 0.16 : 0), yTop - advance / 2 + bodySize * (cell.ch === '「' ? -0.14 : DOWN_SYMBOL.has(cell.ch) ? -0.02 : 0.06), bodySize, true));
         else cmds.push(glyphCmd(cell.ch, x + dx, yTop + dy, bodySize));
         if (cell.bouten) {
@@ -482,7 +500,7 @@ function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pag
           const centerY = yTop - (baseLen * advance) / 2;
           const startRubyY = centerY + (rubyLen * rubyAdvance) / 2;
           cell.ruby.forEach((rch, rj) => {
-            if (ROTATE.has(rch) || /[A-Za-z0-9]/.test(rch)) {
+            if (rotatesInVertical(rch)) {
               cmds.push(glyphCmd(rch, x + bodySize * 0.48 + rubySize / 2, startRubyY - rj * rubyAdvance - rubyAdvance / 2 + rubySize * 0.06, rubySize, true));
             } else {
               let rdx = bodySize * 0.48, rdy = -rubySize * 0.82 + bodySize * 0.06;

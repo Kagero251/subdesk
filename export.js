@@ -1,6 +1,6 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=126';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=126';
-import { loadCmykProfile } from './cmyk.js?v=126';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=127';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=127';
+import { loadCmykProfile } from './cmyk.js?v=127';
 
 export { loadCmykProfile };
 
