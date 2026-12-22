@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=116';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes } from './export.js?v=116';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=116';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=116';
-import { loadState, writeState } from './storage.js?v=116';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=116';
+import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=117';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=117';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=117';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=117';
+import { loadState, writeState } from './storage.js?v=117';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=117';
 
 
 
@@ -365,13 +365,14 @@ function insertCommandLine(command) {
 }
 
 async function resolveIllustrations(pages) {
+  const cmykProfile = state.pdfxExport ? await loadCmykProfile() : null;
   const prepared = new Map();
   const out = [];
   for (const page of pages) {
     if (Array.isArray(page) || page.type !== 'illustration') { out.push(page); continue; }
     const img = (state.images || []).find((i) => i.name === page.name);
     if (!img) throw new Error(`挿絵「${page.name}」が見つかりません。挿絵を登録するか、本文のコマンドを直してください`);
-    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmyk: !!state.pdfxExport }));
+    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmykProfile }));
     out.push({ ...page, image: prepared.get(img.id) });
   }
   return out;
@@ -381,9 +382,13 @@ async function resolveIllustrations(pages) {
 // is on. Returns how many files were downloaded.
 async function downloadPdf(pages, baseName, buildOpts) {
   const segments = splitPages(pages, !!state.splitPdfAtBlank);
+  // PDF/X-1a embeds the real Japan Color 2011 Coated profile (deflated
+  // once here; buildVerticalPdf is synchronous).
+  const pdfxProfile = state.pdfxExport ? await loadCmykProfile() : null;
+  const pdfxProfileStream = pdfxProfile ? await deflateBytes(pdfxProfile.bytes) : null;
   if (!segments.length) throw new Error('出力するページがありません');
   for (let i = 0; i < segments.length; i++) {
-    let opts = { ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset, pdfx: !!state.pdfxExport };
+    let opts = { ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset, pdfx: !!state.pdfxExport, pdfxProfile: pdfxProfile?.bytes || null, pdfxProfileStream };
     if (true) {
       // First pass only to learn which glyphs are used, then subset the
       // font and deflate it (CompressionStream is async), then rebuild.

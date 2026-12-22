@@ -1,4 +1,4 @@
-# サブデスク（ブラウザ版） ver.1.16
+# サブデスク（ブラウザ版） ver.1.17
 
 Museに依存しないサブデスク。ブラウザで動くPWA。公開先は https://kagero251.github.io/subdesk/ （空のアプリのみ公開、原稿データは端末内保存）。
 
@@ -52,9 +52,13 @@ PWAとIndexedDBは `https://` か `localhost` で動きます。
 - 不要になったらアプリ内の「接続を切る」でトークンを消し、Dropbox側の連携アプリ一覧からも解除する。漏えいが疑われる場合はDropbox側で連携を解除すればトークンは失効する。
 - アプリのリンクを共有しても、共有相手に自分のDropbox接続やデータは渡らない。相手は空のアプリを開き、自分のDropboxに接続する。
 
-## 試作: PDF/X-1a書き出しとフォントサブセット化（ver.1.14）
+## PDF/X-1a書き出しとフォントサブセット化
 
-挿絵欄のチェックボックスでON/OFFできます（既定はOFF、従来どおり）。
+PDF/X-1aは挿絵欄のチェックボックスでON/OFFできます（既定はOFF、従来どおり）。フォントのサブセット化は常時ONです。
 
-- PDF/X-1a形式で出力（試作）: PDF 1.3、GTS_PDFXVersion等のメタデータ、OutputIntent（CMYK ICCプロファイル埋め込み）、本文はK100、挿絵PNGはRGB→CMYK変換（単純な式）してDeviceCMYKで埋め込み、透過は白背景に合成（SMaskなし）。**挿絵は無劣化ではなくなります**（16bit PNGは8bit化もされます）。ICCプロファイルは簡易生成した合成プロファイルで、Japan Color等の実際の印刷条件ではありません。印刷所の入稿基準を満たす保証はないため、入稿前に印刷所へ確認してください。
-- フォントをサブセット化（試作）: 使ったグリフだけに源暎こぶり明朝を切り出して埋め込みます（グリフIDは保持、複合グリフの部品も含む）。ToUnicodeは維持されます。PDFが大幅に軽くなります。
+- PDF/X-1a形式で出力（ver.1.17で実プロファイル化）: PDF 1.3、GTS_PDFXVersion (PDF/X-1:2001) / GTS_PDFXConformance (PDF/X-1a:2001)、Trapped、/ID、OutputIntent（DestOutputProfileにJapan Color 2011 Coatedの実ICCプロファイルを無改変で埋め込み）、TrimBox/BleedBox、本文はK100、挿絵PNGはsRGB→Lab→プロファイルのB2A1 LUT（相対カラーメトリック）でDeviceCMYKに変換して埋め込み、透過は白背景に合成（SMaskなし、DeviceRGB/DeviceGrayなし）。**挿絵は無劣化ではなくなります**（16bit PNGは8bit化もされます）。プロファイル埋め込みのためPDFは約1.6MB大きくなります。印刷条件はJapan Color 2011 Coated（コート紙）です。印刷所ごとに受け付ける出力条件や入稿基準が異なるため、入稿前に印刷所へ確認してください。
+- フォントのサブセット化（常時ON）: 使ったグリフだけに源暎こぶり明朝を切り出して埋め込みます（グリフIDは保持、複合グリフの部品も含む）。ToUnicodeは維持されます。PDFが大幅に軽くなります。
+
+### Japan Color 2011 Coated ICCプロファイルのライセンス
+
+`JapanColor2011Coated.icc` はICC Profile Registry（https://registry.color.org/profile-registry/JapanColor2011Coated ）から取得した無改変のファイルです。Copyright: X-Rite, Inc.。ライセンス: "This profile is made available by JPMA, with permission of X-Rite, Incorporated and may be used, embedded, exchanged, and shared without restriction. However, it may not be altered, or sold (whether standing alone or incorporated into commercial products) without written permission of X-Rite."（制限なく使用・埋め込み・交換・共有できますが、改変と販売はX-Riteの書面許可が必要です。）同梱ファイルがサーバーにない場合は、アプリがICC Profile Registryから同じファイルを取得します。

@@ -243,7 +243,7 @@ export function splitPages(pages, enabled) {
   return segments;
 }
 
-export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, subsetFont = false, fontNameTag = false, usedGlyphsOut = null }) {
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, pdfxProfile = null, pdfxProfileStream = null, subsetFont = false, fontNameTag = false, usedGlyphsOut = null }) {
   const pageW = (pageSize === 'B6' ? 134 : 111) * MM, pageH = (pageSize === 'B6' ? 188 : 154) * MM;
   const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
   const bodySize = 9, advance = 9, pitch = 14;
@@ -508,6 +508,12 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     imageIds.set(img, { id: nextObjId++, smaskId: img.smask ? nextObjId++ : null });
   }
   const pagesId = 2, catalogId = 1;
+  if (pdfx) {
+    if (!pdfxProfile) throw new Error('PDF/X-1a出力にはCMYKプロファイルが必要です');
+    for (const img of imageResources.keys()) {
+      if (img.colorSpace !== 'DeviceCMYK' || img.smask) throw new Error('PDF/X-1aでは挿絵はCMYK変換済みで透過なしである必要があります');
+    }
+  }
   const iccId = pdfx ? nextObjId++ : null;
   const infoId = pdfx ? nextObjId++ : null;
   const wEntries = [...used.keys()].sort((a,b)=>a-b)
@@ -540,16 +546,29 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const bbox = [0, -200, 1000, 900];
   const objs = new Map();
   objs.set(catalogId, pdfx
-    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) /RegistryName (http://www.color.org) /Info (Subdesk CMYK synthetic) /DestOutputProfile ${iccId} 0 R >>] >>`
+    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (JapanColor2011Coated) /RegistryName (http://www.color.org) /Info (Japan Color 2011 Coated) /DestOutputProfile ${iccId} 0 R >>] >>`
     : `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   if (pdfx) {
-    const icc = cmykIccProfile();
-    objs.set(iccId, streamObj(`/N 4 /Alternate /DeviceCMYK`, icc));
-    const esc = (t) => String(t).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    // Embed the real profile unaltered (only Flate-compressed as a stream).
+    if (pdfxProfileStream) {
+      const head = enc.encode(`<< /N 4 /Alternate /DeviceCMYK /Filter /FlateDecode /Length ${pdfxProfileStream.length} >>\nstream\n`);
+      const tail = enc.encode('\nendstream');
+      const out = new Uint8Array(head.length + pdfxProfileStream.length + tail.length);
+      out.set(head); out.set(pdfxProfileStream, head.length); out.set(tail, head.length + pdfxProfileStream.length);
+      objs.set(iccId, out);
+    } else objs.set(iccId, streamObj(`/N 4 /Alternate /DeviceCMYK`, pdfxProfile));
+    const utf16hex = (s) => '<FEFF' + [...String(s)].map((ch) => {
+      const cp = ch.codePointAt(0);
+      return cp > 0xFFFF
+        ? (0xD800 + ((cp - 0x10000) >> 10)).toString(16).padStart(4, '0') + (0xDC00 + ((cp - 0x10000) & 0x3FF)).toString(16).padStart(4, '0')
+        : cp.toString(16).padStart(4, '0');
+    }).join('').toUpperCase() + '>';
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
-    const date = `D:${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    objs.set(infoId, `<< /Title (${esc(workTitle || title)}) /Creator (Subdesk) /Producer (Subdesk) /Trapped /False /GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001) /CreationDate (${date}) /ModDate (${date}) >>`);
+    const tzMin = -now.getTimezoneOffset();
+    const tz = `${tzMin < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(tzMin) / 60))}'${pad(Math.abs(tzMin) % 60)}'`;
+    const date = `D:${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${tz}`;
+    objs.set(infoId, `<< /Title ${utf16hex(workTitle || title)} /Creator (Subdesk) /Producer (Subdesk) /Trapped /False /GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001) /CreationDate (${date}) /ModDate (${date}) >>`);
   }
   objs.set(pagesId, `<< /Type /Pages /Kids [${pageIds.map((id)=>`${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
   if (fontStream) {
@@ -587,7 +606,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     const pageEntry = pages[i];
     const xobject = (!Array.isArray(pageEntry) && pageEntry.type === 'illustration')
       ? ` /XObject << /${imageResources.get(pageEntry.image)} ${imageIds.get(pageEntry.image).id} 0 R >>` : '';
-    objs.set(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /TrimBox [${trim.map((v)=>v.toFixed(2)).join(' ')}] /BleedBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 ${type0Id} 0 R >>${xobject} >> /Contents ${contentIds[i]} 0 R >>`);
+    objs.set(pageIds[i], `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /TrimBox [${trim.map((v)=>v.toFixed(2)).join(' ')}] /BleedBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /ProcSet [/PDF /Text /ImageC] /Font << /F1 ${type0Id} 0 R >>${xobject} >> /Contents ${contentIds[i]} 0 R >>`);
     objs.set(contentIds[i], streamObj('', enc.encode(content)));
   });
   const maxId = Math.max(...objs.keys());
@@ -747,109 +766,3 @@ export function subsetFontBytes(fontBytes, usedEntries) {
   return font;
 }
 
-// ---------- synthetic CMYK ICC profile (prototype) ----------
-// No real printing-condition profile (e.g. Japan Color) is available in
-// this environment, so a minimal ICC v2 output profile is generated: an
-// mft2 LUT built from the simple CMYK<->RGB formulas. It satisfies the
-// structural PDF/X-1a requirement of an embedded DestOutputProfile, but it
-// does NOT describe a real press condition; colours are approximate.
-export function cmykIccProfile() {
-  const enc = new TextEncoder();
-  const s15 = (v) => Math.round(v * 65536);
-  const rgbToLab = (r, g, b) => {
-    const lin = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    const [R, G, B] = [lin(r), lin(g), lin(b)];
-    // sRGB D65 -> XYZ, then Bradford-ish scale to D50 white.
-    let X = (R * 0.4124 + G * 0.3576 + B * 0.1805) * (0.9642 / 0.9505);
-    let Y = R * 0.2126 + G * 0.7152 + B * 0.0722;
-    let Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) * (0.8249 / 1.0890);
-    const f = (t) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
-    const [fx, fy, fz] = [f(X / 0.9642), f(Y), f(Z / 0.8249)];
-    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
-  };
-  const labEnc = ([L, a, b]) => [
-    Math.max(0, Math.min(65535, Math.round(L * 65535 / 100))),
-    Math.max(0, Math.min(65535, Math.round((a + 128) * 65535 / 255))),
-    Math.max(0, Math.min(65535, Math.round((b + 128) * 65535 / 255))),
-  ];
-  const mft2 = (inCh, outCh, clut) => {
-    const grid = 2, inEntries = 256, outEntries = 256;
-    const size = 52 + inCh * inEntries * 2 + clut.length * 2 + outCh * outEntries * 2;
-    const buf = new Uint8Array(size);
-    const d = new DataView(buf.buffer);
-    buf.set(enc.encode('mft2'), 0);
-    buf[8] = inCh; buf[9] = outCh; buf[10] = grid;
-    for (let i = 0; i < 3; i++) d.setInt32(12 + i * 12 + i * 4, s15(1));
-    d.setUint16(48, inEntries); d.setUint16(50, outEntries);
-    let p = 52;
-    for (let c = 0; c < inCh; c++) for (let i = 0; i < inEntries; i++) { d.setUint16(p, i * 257); p += 2; }
-    for (const v of clut) { d.setUint16(p, v); p += 2; }
-    for (let c = 0; c < outCh; c++) for (let i = 0; i < outEntries; i++) { d.setUint16(p, i * 257); p += 2; }
-    return buf;
-  };
-  // A2B0: CMYK corners -> Lab.
-  const a2bClut = [];
-  for (const c of [0, 1]) for (const m of [0, 1]) for (const y of [0, 1]) for (const k of [0, 1]) {
-    a2bClut.push(...labEnc(rgbToLab((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k))));
-  }
-  // B2A0: Lab corners -> CMYK (rough inverse via RGB).
-  const b2aClut = [];
-  for (const L of [0, 100]) for (const a of [-128, 127]) for (const b of [-128, 127]) {
-    // Very rough: treat Lab corner as grey-ish; only structure matters here.
-    const grey = L / 100;
-    const k = 1 - grey;
-    b2aClut.push(0, 0, 0, Math.round(k * 65535));
-  }
-  const descText = 'Subdesk CMYK (synthetic)';
-  const desc = new Uint8Array(8 + 4 + descText.length + 1 + 4 + 4 + 4 + 67);
-  { const d = new DataView(desc.buffer);
-    desc.set(enc.encode('desc'), 0);
-    d.setUint32(8, descText.length + 1);
-    desc.set(enc.encode(descText), 12); }
-  const cprtText = 'Generated by Subdesk (prototype)';
-  const cprt = new Uint8Array(8 + cprtText.length + 1);
-  cprt.set(enc.encode('text'), 0);
-  cprt.set(enc.encode(cprtText), 8);
-  const xyz = (x, y, z) => {
-    const buf = new Uint8Array(20);
-    const d = new DataView(buf.buffer);
-    buf.set(enc.encode('XYZ '), 0);
-    d.setInt32(8, s15(x)); d.setInt32(12, s15(y)); d.setInt32(16, s15(z));
-    return buf;
-  };
-  const tags = [
-    ['desc', desc], ['cprt', cprt],
-    ['wtpt', xyz(0.9642, 1.0, 0.8249)], ['bkpt', xyz(0, 0, 0)],
-    ['A2B0', mft2(4, 3, a2bClut)], ['B2A0', mft2(3, 4, b2aClut)],
-  ];
-  const headerLen = 128 + 4 + tags.length * 12;
-  let offset = headerLen;
-  const records = tags.map(([tag, data]) => {
-    const rec = { tag, data, offset };
-    offset += Math.ceil(data.length / 4) * 4;
-    return rec;
-  });
-  const profile = new Uint8Array(offset);
-  const d = new DataView(profile.buffer);
-  d.setUint32(0, offset);
-  profile.set(enc.encode('subd'), 4);
-  d.setUint32(8, 0x02100000); // ICC v2.1
-  profile.set(enc.encode('prtr'), 12);
-  profile.set(enc.encode('CMYK'), 16);
-  profile.set(enc.encode('Lab '), 20);
-  const now = new Date();
-  [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
-    .forEach((v, i) => d.setUint16(24 + i * 2, v));
-  profile.set(enc.encode('acsp'), 36);
-  d.setInt32(68, s15(0.9642)); d.setInt32(72, s15(1.0)); d.setInt32(76, s15(0.8249));
-  profile.set(enc.encode('subd'), 80);
-  d.setUint32(128, tags.length);
-  records.forEach((rec, i) => {
-    const o = 132 + i * 12;
-    profile.set(enc.encode(rec.tag), o);
-    d.setUint32(o + 4, rec.offset);
-    d.setUint32(o + 8, rec.data.length);
-    profile.set(rec.data, rec.offset);
-  });
-  return profile;
-}

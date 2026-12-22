@@ -1,5 +1,8 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=116';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=116';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=117';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=117';
+import { loadCmykProfile } from './cmyk.js?v=117';
+
+export { loadCmykProfile };
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -185,12 +188,12 @@ async function decodePng(png) {
   return { color, alpha: hasAlpha ? alpha : null, colorChannels, outDepth };
 }
 
-export async function prepareIllustration(dataUrl, { cmyk = false } = {}) {
+export async function prepareIllustration(dataUrl, { cmykProfile = null } = {}) {
   const png = parsePng(dataUrlBytes(dataUrl));
-  if (cmyk) {
-    // PDF/X-1a prototype: always decode, composite alpha onto white (no
-    // transparency / SMask allowed), and convert to DeviceCMYK with the
-    // simple formula. This is NOT lossless, unlike the normal path.
+  if (cmykProfile) {
+    // PDF/X-1a: always decode, composite alpha onto white (no transparency
+    // / SMask allowed), and convert sRGB -> DeviceCMYK through the real
+    // Japan Color 2011 Coated ICC profile (B2A1 LUT). Not lossless.
     const { color, alpha, colorChannels, outDepth } = await decodePng(png);
     const sampleAt = (buf, i) => outDepth === 16 ? buf[i * 2] : buf[i]; // 16-bit -> 8-bit (lossy)
     const out = new Uint8Array(png.width * png.height * 4);
@@ -204,12 +207,11 @@ export async function prepareIllustration(dataUrl, { cmyk = false } = {}) {
         g = Math.round(g * a + 255 * (1 - a));
         b = Math.round(b * a + 255 * (1 - a));
       }
-      const k = 1 - Math.max(r, g, b) / 255;
-      const denom = 1 - k;
-      out[px * 4] = denom ? Math.round((1 - r / 255 - k) / denom * 255) : 0;
-      out[px * 4 + 1] = denom ? Math.round((1 - g / 255 - k) / denom * 255) : 0;
-      out[px * 4 + 2] = denom ? Math.round((1 - b / 255 - k) / denom * 255) : 0;
-      out[px * 4 + 3] = Math.round(k * 255);
+      const cmyk = cmykProfile.convert(r, g, b);
+      out[px * 4] = cmyk[0];
+      out[px * 4 + 1] = cmyk[1];
+      out[px * 4 + 2] = cmyk[2];
+      out[px * 4 + 3] = cmyk[3];
     }
     const main = await deflateRaw(out);
     return {
