@@ -1,4 +1,4 @@
-# サブデスク（ブラウザ版） ver.1.24
+# サブデスク（ブラウザ版） ver.1.25
 
 Museに依存しないサブデスク。ブラウザで動くPWA。公開先は https://kagero251.github.io/subdesk/ （空のアプリのみ公開、原稿データは端末内保存）。
 
@@ -43,7 +43,7 @@ PWAとIndexedDBは `https://` か `localhost` で動きます。
 - PC：このフォルダで `python3 -m http.server 8765` を実行し、`http://localhost:8765` を開く
 - スマホ：HTTPSで配信したURLを開き、ホーム画面に追加する
 
-フォントは源暎こぶり明朝 v6.1a（SIL Open Font License 1.1）。ライセンス文は `fonts/OFLicense.txt`。
+フォントは源暎こぶり明朝 v6.1a（SIL Open Font License 1.1）。ライセンス文は `OFLicense.txt`（リポジトリ直下）。
 
 ## Dropbox同期の安全について
 

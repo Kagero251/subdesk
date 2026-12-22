@@ -1,6 +1,6 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=124';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=124';
-import { loadCmykProfile } from './cmyk.js?v=124';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=125';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=125';
+import { loadCmykProfile } from './cmyk.js?v=125';
 
 export { loadCmykProfile };
 
@@ -30,7 +30,7 @@ export async function loadFont() {
     } catch {}
   }
   if (!fontBytes) throw new Error('フォントを読み込めませんでした');
-  fontCache = { fontBytes, font: parseTtfCmap(fontBytes), fontStream: await deflateBytes(fontBytes) };
+  fontCache = { fontBytes, font: parseTtfCmap(fontBytes) };
   return fontCache;
 }
 export function releaseFont() { fontCache = null; }

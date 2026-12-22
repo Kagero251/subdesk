@@ -6,7 +6,6 @@ export const emptyState = () => ({
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   splitPdfAtBlank: false,
   pdfxExport: false,
-  subsetFont: true,
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
@@ -52,10 +51,9 @@ export function validateState(data) {
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
   const pdfxExport = st.pdfxExport === undefined ? false : st.pdfxExport;
   if (typeof pdfxExport !== 'boolean') throw new Error('PDF/X-1aの設定が不正です');
-  // genericCmykSource existed briefly in ver.1.23; ignore it in old data.
-  const { genericCmykSource: _removedGenericCmykSource, ...restState } = st;
-  const subsetFont = st.subsetFont === undefined ? true : st.subsetFont;
-  if (typeof subsetFont !== 'boolean') throw new Error('フォントサブセットの設定が不正です');
+  // Removed settings, ignored in old data: genericCmykSource (ver.1.23
+  // only) and subsetFont (subsetting is always on since ver.1.15).
+  const { genericCmykSource: _g, subsetFont: _s, ...restState } = st;
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
   if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
@@ -69,5 +67,5 @@ export function validateState(data) {
   // timeline items gain title/body, legacy relation text is kept as-is.
   const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
   const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
-  return { ...emptyState(), ...restState, progress, timeline, images, splitPdfAtBlank, pdfxExport, subsetFont, schemaVersion: SCHEMA_VERSION, nextId };
+  return { ...emptyState(), ...restState, progress, timeline, images, splitPdfAtBlank, pdfxExport, schemaVersion: SCHEMA_VERSION, nextId };
 }

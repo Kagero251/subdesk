@@ -16,8 +16,8 @@
 // tables -> CMYK.
 //
 
-export const CMYK_PROFILE_NAME = 'Japan Color 2001 Coated';
-export const CMYK_PROFILE_FILE = 'JapanColor2001Coated.icc';
+const CMYK_PROFILE_NAME = 'Japan Color 2001 Coated';
+const CMYK_PROFILE_FILE = 'JapanColor2001Coated.icc';
 // No fallback URL: this profile is not in the ICC Profile Registry, so
 // the bundled file (distributed under the Adobe bundling agreement) is
 // the only source. It must be published alongside the app.
@@ -188,7 +188,7 @@ function makeConverter(convertLab) {
 }
 
 // Return rgb(0-255) -> [c,m,y,k] 0-255 through the destination profile.
-export function makeSrgbToCmyk(profileBytes) {
+function makeSrgbToCmyk(profileBytes) {
   const b2a = parseLut(profileBytes, ['B2A1', 'B2A0'], 3, 4);
   return makeConverter((L, a, b) => labToCmyk01(b2a, L, a, b));
 }

@@ -114,7 +114,7 @@ const SMALL = new Set([...'ぁぃぅぇぉっゃゅょゎァィゥェォッャ�
 const UPRIGHT_SYMBOL = new Set([...'！？：；・']);
 const DOWN_SYMBOL = new Set([...'？！「（『']);
 
-export function parseMarkup(text) {
+function parseMarkup(text) {
   // Returns tokens: {ch} | {ruby:{base:[ch], ruby:[ch]}} | {bouten:[ch]}
   const tokens = [];
   let i = 0;
@@ -243,7 +243,7 @@ export function splitPages(pages, enabled) {
   return segments;
 }
 
-export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, pdfxProfile = null, pdfxProfileStream = null, subsetFont = false, fontNameTag = false, usedGlyphsOut = null }) {
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, pdfxProfile = null, pdfxProfileStream = null, usedGlyphsOut = null }) {
   const pageW = (pageSize === 'B6' ? 134 : 111) * MM, pageH = (pageSize === 'B6' ? 188 : 154) * MM;
   const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
   const bodySize = 9, advance = 9, pitch = 14;
@@ -490,11 +490,12 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   });
 
   if (usedGlyphsOut) usedGlyphsOut.entries = [...used.entries()];
-  const baseFont = (subsetFont || fontNameTag) ? 'SUBDSK+GenEiKoburiMin6-R' : 'GenEiKoburiMin6-R';
-  if (subsetFont) {
-    fontBytes = subsetFontBytes(fontBytes, used.entries());
-    fontStream = null; // streamObj deflates when a deflate function is given
-  }
+  // The embedded font is always a subset (SUBDSK+ tag). Callers may pass
+  // fontStream as the already-deflated subset of fontBytes (the browser
+  // path, where deflating is async); otherwise subset here and let
+  // streamObj deflate when a deflate function is given.
+  const baseFont = 'SUBDSK+GenEiKoburiMin6-R';
+  if (!fontStream) fontBytes = subsetFontBytes(fontBytes, used.entries());
   // Assemble PDF
   const enc = new TextEncoder();
   const objects = []; // {body: Uint8Array}
