@@ -5,6 +5,8 @@ export const emptyState = () => ({
   schemaVersion: SCHEMA_VERSION,
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   splitPdfAtBlank: false,
+  pdfxExport: false,
+  subsetFont: false,
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
@@ -48,6 +50,10 @@ export function validateState(data) {
   // Optional so data saved before this setting existed still loads.
   const splitPdfAtBlank = st.splitPdfAtBlank === undefined ? false : st.splitPdfAtBlank;
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
+  const pdfxExport = st.pdfxExport === undefined ? false : st.pdfxExport;
+  if (typeof pdfxExport !== 'boolean') throw new Error('PDF/X-1aの設定が不正です');
+  const subsetFont = st.subsetFont === undefined ? false : st.subsetFont;
+  if (typeof subsetFont !== 'boolean') throw new Error('フォントサブセットの設定が不正です');
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
   if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
@@ -61,5 +67,5 @@ export function validateState(data) {
   // timeline items gain title/body, legacy relation text is kept as-is.
   const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
   const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
-  return { ...emptyState(), ...st, progress, timeline, images, splitPdfAtBlank, schemaVersion: SCHEMA_VERSION, nextId };
+  return { ...emptyState(), ...st, progress, timeline, images, splitPdfAtBlank, pdfxExport, subsetFont, schemaVersion: SCHEMA_VERSION, nextId };
 }

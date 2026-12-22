@@ -243,7 +243,7 @@ export function splitPages(pages, enabled) {
   return segments;
 }
 
-export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0 }) {
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, subsetFont = false, fontNameTag = false, usedGlyphsOut = null }) {
   const pageW = (pageSize === 'B6' ? 134 : 111) * MM, pageH = (pageSize === 'B6' ? 188 : 154) * MM;
   const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
   const bodySize = 9, advance = 9, pitch = 14;
@@ -278,7 +278,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const contents = pages.map((pageEntry, pi) => {
     const page = Array.isArray(pageEntry) ? pageEntry : pageEntry.columns;
     const pageChapterTitle = Array.isArray(pageEntry) ? chapterTitle : (pageEntry.chapterTitle ?? chapterTitle);
-    const cmds = [];
+    const cmds = pdfx ? ['0 0 0 1 k', '0 0 0 1 K'] : [];
     // pageOffset keeps folio numbers (and odd/even sides) continuous with
     // the unsplit sequence when this PDF is one part of a split output.
     const pageIndex = pi + pageOffset;
@@ -489,6 +489,12 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     return cmds.join('\n');
   });
 
+  if (usedGlyphsOut) usedGlyphsOut.entries = [...used.entries()];
+  const baseFont = (subsetFont || fontNameTag) ? 'SUBDSK+GenEiKoburiMin6-R' : 'GenEiKoburiMin6-R';
+  if (subsetFont) {
+    fontBytes = subsetFontBytes(fontBytes, used.entries());
+    fontStream = null; // streamObj deflates when a deflate function is given
+  }
   // Assemble PDF
   const enc = new TextEncoder();
   const objects = []; // {body: Uint8Array}
@@ -502,6 +508,8 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     imageIds.set(img, { id: nextObjId++, smaskId: img.smask ? nextObjId++ : null });
   }
   const pagesId = 2, catalogId = 1;
+  const iccId = pdfx ? nextObjId++ : null;
+  const infoId = pdfx ? nextObjId++ : null;
   const wEntries = [...used.keys()].sort((a,b)=>a-b)
     .map((g) => `${g} [${Math.round((font.advances[g] / font.unitsPerEm) * 1000)}]`).join(' ');
   const toUni = ['/CIDInit /ProcSet findresource begin','12 dict begin','begincmap',
@@ -531,7 +539,18 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   };
   const bbox = [0, -200, 1000, 900];
   const objs = new Map();
-  objs.set(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+  objs.set(catalogId, pdfx
+    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) /RegistryName (http://www.color.org) /Info (Subdesk CMYK synthetic) /DestOutputProfile ${iccId} 0 R >>] >>`
+    : `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+  if (pdfx) {
+    const icc = cmykIccProfile();
+    objs.set(iccId, streamObj(`/N 4 /Alternate /DeviceCMYK`, icc));
+    const esc = (t) => String(t).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const date = `D:${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    objs.set(infoId, `<< /Title (${esc(workTitle || title)}) /Creator (Subdesk) /Producer (Subdesk) /Trapped /False /GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001) /CreationDate (${date}) /ModDate (${date}) >>`);
+  }
   objs.set(pagesId, `<< /Type /Pages /Kids [${pageIds.map((id)=>`${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
   if (fontStream) {
     const head = enc.encode(`<< /Length1 ${fontBytes.length} /Filter /FlateDecode /Length ${fontStream.length} >>\nstream\n`);
@@ -540,9 +559,9 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     out.set(head); out.set(fontStream, head.length); out.set(tail, head.length + fontStream.length);
     objs.set(fontFileId, out);
   } else objs.set(fontFileId, streamObj(`/Length1 ${fontBytes.length}`, fontBytes));
-  objs.set(descriptorId, `<< /Type /FontDescriptor /FontName /GenEiKoburiMin6-R /Flags 4 /FontBBox [${bbox.join(' ')}] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /FontFile2 ${fontFileId} 0 R >>`);
-  objs.set(cidFontId, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /GenEiKoburiMin6-R /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /DW 1000 /W [${wEntries}] /CIDToGIDMap /Identity >>`);
-  objs.set(type0Id, `<< /Type /Font /Subtype /Type0 /BaseFont /GenEiKoburiMin6-R /Encoding /Identity-H /DescendantFonts [${cidFontId} 0 R] /ToUnicode ${toUnicodeId} 0 R >>`);
+  objs.set(descriptorId, `<< /Type /FontDescriptor /FontName /${baseFont} /Flags 4 /FontBBox [${bbox.join(' ')}] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 /FontFile2 ${fontFileId} 0 R >>`);
+  objs.set(cidFontId, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${baseFont} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /DW 1000 /W [${wEntries}] /CIDToGIDMap /Identity >>`);
+  objs.set(type0Id, `<< /Type /Font /Subtype /Type0 /BaseFont /${baseFont} /Encoding /Identity-H /DescendantFonts [${cidFontId} 0 R] /ToUnicode ${toUnicodeId} 0 R >>`);
   objs.set(toUnicodeId, streamObj('', enc.encode(toUni)));
   const rawStreamObj = (dict, data, filter) => {
     const head = enc.encode(`<< ${dict}${filter ? ` /Filter /${filter}` : ''} /Length ${data.length} >>\nstream\n`);
@@ -572,7 +591,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     objs.set(contentIds[i], streamObj('', enc.encode(content)));
   });
   const maxId = Math.max(...objs.keys());
-  const chunks = [enc.encode('%PDF-1.7\n%\xE2\xE3\xCF\xD3\n')];
+  const chunks = [enc.encode(pdfx ? '%PDF-1.3\n%\xE2\xE3\xCF\xD3\n' : '%PDF-1.7\n%\xE2\xE3\xCF\xD3\n')];
   let offset = chunks[0].length;
   const offsets = new Array(maxId + 1).fill(0);
   for (let id = 1; id <= maxId; id++) {
@@ -587,11 +606,250 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const xrefPos = offset;
   let xref = `xref\n0 ${maxId + 1}\n0000000000 65535 f \n`;
   for (let id = 1; id <= maxId; id++) xref += `${String(offsets[id]).padStart(10,'0')} 00000 n \n`;
-  xref += `trailer\n<< /Size ${maxId + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  const fileId = pdfx ? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase() : null;
+  xref += pdfx
+    ? `trailer\n<< /Size ${maxId + 1} /Root ${catalogId} 0 R /Info ${infoId} 0 R /ID [<${fileId}><${fileId}>] >>\nstartxref\n${xrefPos}\n%%EOF\n`
+    : `trailer\n<< /Size ${maxId + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
   chunks.push(enc.encode(xref));
   const total = chunks.reduce((a,c)=>a+c.length,0);
   const out = new Uint8Array(total);
   let p = 0;
   for (const c of chunks) { out.set(c, p); p += c.length; }
   return out;
+}
+
+// ---------- font subsetting (prototype) ----------
+// Build a subset TTF keeping the original glyph IDs: glyphs that are not
+// used become empty (zero-length in loca), used glyphs keep their exact
+// outlines, and composite components are pulled in by closure. Keeping the
+// GID space means the PDF content streams, /W widths and ToUnicode CMap do
+// not change at all. Layout tables (GSUB/GPOS/BASE/GDEF) and vertical
+// metrics are dropped because this PDF positions every glyph explicitly;
+// cmap is rebuilt for the used characters only and post becomes format 3.
+// usedEntries: iterable of [gid, unicodeCodePoint].
+export function subsetFontBytes(fontBytes, usedEntries) {
+  const dv = new DataView(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength);
+  const u16 = (o) => dv.getUint16(o);
+  const i16 = (o) => dv.getInt16(o);
+  const u32 = (o) => dv.getUint32(o);
+  const numTables = u16(4);
+  const tables = {};
+  for (let i = 0; i < numTables; i++) {
+    const o = 12 + i * 16;
+    const tag = String.fromCharCode(fontBytes[o], fontBytes[o+1], fontBytes[o+2], fontBytes[o+3]);
+    tables[tag] = { offset: u32(o + 8), length: u32(o + 12) };
+  }
+  const numGlyphs = u16(tables.maxp.offset + 4);
+  const locaFmt = i16(tables.head.offset + 50);
+  const loca = [];
+  for (let g = 0; g <= numGlyphs; g++) {
+    loca.push(locaFmt === 0 ? u16(tables.loca.offset + g * 2) * 2 : u32(tables.loca.offset + g * 4));
+  }
+  const glyfOff = tables.glyf.offset;
+  // Closure over composite glyph components.
+  const keep = new Set([0]);
+  const cpOf = new Map();
+  for (const [gid, cp] of usedEntries) { keep.add(gid); if (!cpOf.has(gid)) cpOf.set(gid, cp); }
+  const stack = [...keep];
+  while (stack.length) {
+    const gid = stack.pop();
+    if (gid >= numGlyphs || loca[gid] === loca[gid + 1]) continue;
+    const start = glyfOff + loca[gid];
+    if (i16(start) >= 0) continue; // simple glyph
+    let p = start + 10;
+    for (;;) {
+      const flags = u16(p), comp = u16(p + 2);
+      p += 4 + ((flags & 0x0001) ? 4 : 2);
+      if (flags & 0x0008) p += 2;
+      else if (flags & 0x0040) p += 4;
+      else if (flags & 0x0080) p += 8;
+      if (!keep.has(comp)) { keep.add(comp); stack.push(comp); }
+      if (!(flags & 0x0020)) break;
+    }
+  }
+  // New glyf + loca (long format).
+  const glyfParts = [];
+  const newLoca = new Uint32Array(numGlyphs + 1);
+  let glyfLen = 0;
+  for (let g = 0; g < numGlyphs; g++) {
+    newLoca[g] = glyfLen;
+    if (!keep.has(g) || loca[g] === loca[g + 1]) continue;
+    const data = fontBytes.subarray(glyfOff + loca[g], glyfOff + loca[g + 1]);
+    const padded = new Uint8Array(Math.ceil(data.length / 4) * 4);
+    padded.set(data);
+    glyfParts.push(padded);
+    glyfLen += padded.length;
+  }
+  newLoca[numGlyphs] = glyfLen;
+  const glyf = new Uint8Array(glyfLen);
+  { let p = 0; for (const part of glyfParts) { glyf.set(part, p); p += part.length; } }
+  const locaBytes = new Uint8Array((numGlyphs + 1) * 4);
+  { const d = new DataView(locaBytes.buffer); for (let g = 0; g <= numGlyphs; g++) d.setUint32(g * 4, newLoca[g]); }
+  // cmap format 12 with one group per used character.
+  const cmapEntries = [...cpOf.entries()].filter(([g]) => g !== 0)
+    .map(([g, cp]) => [cp, g]).sort((a, b) => a[0] - b[0]);
+  const cmapSubLen = 16 + cmapEntries.length * 12;
+  const cmap = new Uint8Array(12 + cmapSubLen);
+  { const d = new DataView(cmap.buffer);
+    d.setUint16(0, 0); d.setUint16(2, 1); // version, numTables
+    d.setUint16(4, 3); d.setUint16(6, 10); d.setUint32(8, 12); // (3,10) -> offset 12
+    d.setUint16(12, 12); d.setUint16(14, 0); d.setUint32(16, cmapSubLen);
+    d.setUint32(20, 0); d.setUint32(24, cmapEntries.length);
+    cmapEntries.forEach(([cp, g], i) => {
+      d.setUint32(28 + i * 12, cp); d.setUint32(32 + i * 12, cp); d.setUint32(36 + i * 12, g);
+    }); }
+  // post format 3.0 (no glyph names).
+  const post = new Uint8Array(32);
+  { const d = new DataView(post.buffer); d.setUint32(0, 0x00030000); }
+  const copy = (tag) => new Uint8Array(fontBytes.subarray(tables[tag].offset, tables[tag].offset + tables[tag].length));
+  const head = copy('head');
+  { const d = new DataView(head.buffer);
+    d.setUint32(8, 0); // checkSumAdjustment, filled in below
+    d.setInt16(50, 1); } // indexToLocFormat = long
+  const out = { head, hhea: copy('hhea'), maxp: copy('maxp'), 'OS/2': copy('OS/2'),
+    hmtx: copy('hmtx'), cmap, glyf, loca: locaBytes, post, name: copy('name') };
+  for (const tag of ['cvt ', 'fpgm', 'prep', 'gasp']) if (tables[tag]) out[tag] = copy(tag);
+  // Assemble the sfnt.
+  const tags = Object.keys(out).sort();
+  const searchRange = 16 * 2 ** Math.floor(Math.log2(tags.length));
+  const headerLen = 12 + tags.length * 16;
+  let offset = headerLen;
+  const records = tags.map((tag) => {
+    const data = out[tag];
+    const rec = { tag, data, offset };
+    offset += Math.ceil(data.length / 4) * 4;
+    return rec;
+  });
+  const font = new Uint8Array(offset);
+  const fd = new DataView(font.buffer);
+  fd.setUint32(0, 0x00010000);
+  fd.setUint16(4, tags.length);
+  fd.setUint16(6, searchRange);
+  fd.setUint16(8, Math.floor(Math.log2(tags.length)));
+  fd.setUint16(10, tags.length * 16 - searchRange);
+  const checksum = (data) => {
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      sum = (sum + (((data[i] || 0) << 24) | ((data[i+1] || 0) << 16) | ((data[i+2] || 0) << 8) | (data[i+3] || 0))) >>> 0;
+    }
+    return sum >>> 0;
+  };
+  records.forEach((rec, i) => {
+    const o = 12 + i * 16;
+    for (let j = 0; j < 4; j++) font[o + j] = rec.tag.charCodeAt(j);
+    fd.setUint32(o + 4, checksum(rec.data));
+    fd.setUint32(o + 8, rec.offset);
+    fd.setUint32(o + 12, rec.data.length);
+    font.set(rec.data, rec.offset);
+  });
+  const headRec = records.find((r) => r.tag === 'head');
+  fd.setUint32(headRec.offset + 8, (0xB1B0AFBA - checksum(font)) >>> 0);
+  return font;
+}
+
+// ---------- synthetic CMYK ICC profile (prototype) ----------
+// No real printing-condition profile (e.g. Japan Color) is available in
+// this environment, so a minimal ICC v2 output profile is generated: an
+// mft2 LUT built from the simple CMYK<->RGB formulas. It satisfies the
+// structural PDF/X-1a requirement of an embedded DestOutputProfile, but it
+// does NOT describe a real press condition; colours are approximate.
+export function cmykIccProfile() {
+  const enc = new TextEncoder();
+  const s15 = (v) => Math.round(v * 65536);
+  const rgbToLab = (r, g, b) => {
+    const lin = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    const [R, G, B] = [lin(r), lin(g), lin(b)];
+    // sRGB D65 -> XYZ, then Bradford-ish scale to D50 white.
+    let X = (R * 0.4124 + G * 0.3576 + B * 0.1805) * (0.9642 / 0.9505);
+    let Y = R * 0.2126 + G * 0.7152 + B * 0.0722;
+    let Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) * (0.8249 / 1.0890);
+    const f = (t) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+    const [fx, fy, fz] = [f(X / 0.9642), f(Y), f(Z / 0.8249)];
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  };
+  const labEnc = ([L, a, b]) => [
+    Math.max(0, Math.min(65535, Math.round(L * 65535 / 100))),
+    Math.max(0, Math.min(65535, Math.round((a + 128) * 65535 / 255))),
+    Math.max(0, Math.min(65535, Math.round((b + 128) * 65535 / 255))),
+  ];
+  const mft2 = (inCh, outCh, clut) => {
+    const grid = 2, inEntries = 256, outEntries = 256;
+    const size = 52 + inCh * inEntries * 2 + clut.length * 2 + outCh * outEntries * 2;
+    const buf = new Uint8Array(size);
+    const d = new DataView(buf.buffer);
+    buf.set(enc.encode('mft2'), 0);
+    buf[8] = inCh; buf[9] = outCh; buf[10] = grid;
+    for (let i = 0; i < 3; i++) d.setInt32(12 + i * 12 + i * 4, s15(1));
+    d.setUint16(48, inEntries); d.setUint16(50, outEntries);
+    let p = 52;
+    for (let c = 0; c < inCh; c++) for (let i = 0; i < inEntries; i++) { d.setUint16(p, i * 257); p += 2; }
+    for (const v of clut) { d.setUint16(p, v); p += 2; }
+    for (let c = 0; c < outCh; c++) for (let i = 0; i < outEntries; i++) { d.setUint16(p, i * 257); p += 2; }
+    return buf;
+  };
+  // A2B0: CMYK corners -> Lab.
+  const a2bClut = [];
+  for (const c of [0, 1]) for (const m of [0, 1]) for (const y of [0, 1]) for (const k of [0, 1]) {
+    a2bClut.push(...labEnc(rgbToLab((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k))));
+  }
+  // B2A0: Lab corners -> CMYK (rough inverse via RGB).
+  const b2aClut = [];
+  for (const L of [0, 100]) for (const a of [-128, 127]) for (const b of [-128, 127]) {
+    // Very rough: treat Lab corner as grey-ish; only structure matters here.
+    const grey = L / 100;
+    const k = 1 - grey;
+    b2aClut.push(0, 0, 0, Math.round(k * 65535));
+  }
+  const descText = 'Subdesk CMYK (synthetic)';
+  const desc = new Uint8Array(8 + 4 + descText.length + 1 + 4 + 4 + 4 + 67);
+  { const d = new DataView(desc.buffer);
+    desc.set(enc.encode('desc'), 0);
+    d.setUint32(8, descText.length + 1);
+    desc.set(enc.encode(descText), 12); }
+  const cprtText = 'Generated by Subdesk (prototype)';
+  const cprt = new Uint8Array(8 + cprtText.length + 1);
+  cprt.set(enc.encode('text'), 0);
+  cprt.set(enc.encode(cprtText), 8);
+  const xyz = (x, y, z) => {
+    const buf = new Uint8Array(20);
+    const d = new DataView(buf.buffer);
+    buf.set(enc.encode('XYZ '), 0);
+    d.setInt32(8, s15(x)); d.setInt32(12, s15(y)); d.setInt32(16, s15(z));
+    return buf;
+  };
+  const tags = [
+    ['desc', desc], ['cprt', cprt],
+    ['wtpt', xyz(0.9642, 1.0, 0.8249)], ['bkpt', xyz(0, 0, 0)],
+    ['A2B0', mft2(4, 3, a2bClut)], ['B2A0', mft2(3, 4, b2aClut)],
+  ];
+  const headerLen = 128 + 4 + tags.length * 12;
+  let offset = headerLen;
+  const records = tags.map(([tag, data]) => {
+    const rec = { tag, data, offset };
+    offset += Math.ceil(data.length / 4) * 4;
+    return rec;
+  });
+  const profile = new Uint8Array(offset);
+  const d = new DataView(profile.buffer);
+  d.setUint32(0, offset);
+  profile.set(enc.encode('subd'), 4);
+  d.setUint32(8, 0x02100000); // ICC v2.1
+  profile.set(enc.encode('prtr'), 12);
+  profile.set(enc.encode('CMYK'), 16);
+  profile.set(enc.encode('Lab '), 20);
+  const now = new Date();
+  [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
+    .forEach((v, i) => d.setUint16(24 + i * 2, v));
+  profile.set(enc.encode('acsp'), 36);
+  d.setInt32(68, s15(0.9642)); d.setInt32(72, s15(1.0)); d.setInt32(76, s15(0.8249));
+  profile.set(enc.encode('subd'), 80);
+  d.setUint32(128, tags.length);
+  records.forEach((rec, i) => {
+    const o = 132 + i * 12;
+    profile.set(enc.encode(rec.tag), o);
+    d.setUint32(o + 4, rec.offset);
+    d.setUint32(o + 8, rec.data.length);
+    profile.set(rec.data, rec.offset);
+  });
+  return profile;
 }

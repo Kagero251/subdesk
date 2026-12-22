@@ -1,5 +1,5 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=113';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=113';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=114';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=114';
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -8,7 +8,7 @@ export function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-async function deflateBytes(bytes) {
+export async function deflateBytes(bytes) {
   if (!('CompressionStream' in window)) return null;
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -185,8 +185,39 @@ async function decodePng(png) {
   return { color, alpha: hasAlpha ? alpha : null, colorChannels, outDepth };
 }
 
-export async function prepareIllustration(dataUrl) {
+export async function prepareIllustration(dataUrl, { cmyk = false } = {}) {
   const png = parsePng(dataUrlBytes(dataUrl));
+  if (cmyk) {
+    // PDF/X-1a prototype: always decode, composite alpha onto white (no
+    // transparency / SMask allowed), and convert to DeviceCMYK with the
+    // simple formula. This is NOT lossless, unlike the normal path.
+    const { color, alpha, colorChannels, outDepth } = await decodePng(png);
+    const sampleAt = (buf, i) => outDepth === 16 ? buf[i * 2] : buf[i]; // 16-bit -> 8-bit (lossy)
+    const out = new Uint8Array(png.width * png.height * 4);
+    for (let px = 0; px < png.width * png.height; px++) {
+      let r, g, b;
+      if (colorChannels === 1) { r = g = b = sampleAt(color, px); }
+      else { r = sampleAt(color, px * 3); g = sampleAt(color, px * 3 + 1); b = sampleAt(color, px * 3 + 2); }
+      if (alpha) {
+        const a = sampleAt(alpha, px) / 255;
+        r = Math.round(r * a + 255 * (1 - a));
+        g = Math.round(g * a + 255 * (1 - a));
+        b = Math.round(b * a + 255 * (1 - a));
+      }
+      const k = 1 - Math.max(r, g, b) / 255;
+      const denom = 1 - k;
+      out[px * 4] = denom ? Math.round((1 - r / 255 - k) / denom * 255) : 0;
+      out[px * 4 + 1] = denom ? Math.round((1 - g / 255 - k) / denom * 255) : 0;
+      out[px * 4 + 2] = denom ? Math.round((1 - b / 255 - k) / denom * 255) : 0;
+      out[px * 4 + 3] = Math.round(k * 255);
+    }
+    const main = await deflateRaw(out);
+    return {
+      width: png.width, height: png.height, bitsPerComponent: 8,
+      colorSpace: 'DeviceCMYK', stream: main.stream, filter: main.filter,
+      decodeParms: null, smask: null,
+    };
+  }
   const direct = !png.interlace && !png.trns && [0, 2, 3].includes(png.colorType);
   if (direct) {
     const colors = PNG_CHANNELS[png.colorType];

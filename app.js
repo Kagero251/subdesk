@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng, splitPages } from './vertical-pdf.js?v=113';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration } from './export.js?v=113';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=113';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=113';
-import { loadState, writeState } from './storage.js?v=113';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=113';
+import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=114';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes } from './export.js?v=114';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=114';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=114';
+import { loadState, writeState } from './storage.js?v=114';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=114';
 
 
 
@@ -87,7 +87,7 @@ const localHasData = () => {
   if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
-  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank) return true;
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport || state.subsetFont) return true;
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
@@ -277,6 +277,8 @@ function render() {
   $('progressList').innerHTML = [...workProgress].reverse()
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
+  $('pdfxExport').checked = !!state.pdfxExport;
+  $('subsetFont').checked = !!state.subsetFont;
   const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
@@ -370,7 +372,7 @@ async function resolveIllustrations(pages) {
     if (Array.isArray(page) || page.type !== 'illustration') { out.push(page); continue; }
     const img = (state.images || []).find((i) => i.name === page.name);
     if (!img) throw new Error(`挿絵「${page.name}」が見つかりません。挿絵を登録するか、本文のコマンドを直してください`);
-    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data));
+    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmyk: !!state.pdfxExport }));
     out.push({ ...page, image: prepared.get(img.id) });
   }
   return out;
@@ -382,7 +384,23 @@ async function downloadPdf(pages, baseName, buildOpts) {
   const segments = splitPages(pages, !!state.splitPdfAtBlank);
   if (!segments.length) throw new Error('出力するページがありません');
   for (let i = 0; i < segments.length; i++) {
-    const pdf = buildVerticalPdf({ ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset });
+    let opts = { ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset, pdfx: !!state.pdfxExport };
+    if (state.subsetFont) {
+      // First pass only to learn which glyphs are used, then subset the
+      // font and deflate it (CompressionStream is async), then rebuild.
+      // Glyph IDs are preserved by the subset, so the second build draws
+      // exactly the same content.
+      const usedGlyphsOut = {};
+      buildVerticalPdf({ ...opts, usedGlyphsOut });
+      const subset = subsetFontBytes(buildOpts.fontBytes, usedGlyphsOut.entries);
+      opts = { ...opts, fontBytes: subset, fontStream: await deflateBytes(subset), subsetFont: true };
+      // subsetFont:true would subset again inside; the bytes are already
+      // subset, so turn the internal step off by passing pre-subset bytes
+      // with the tag handled via a second flag.
+      opts.subsetFont = false;
+      opts.fontNameTag = true;
+    }
+    const pdf = buildVerticalPdf(opts);
     const name = segments.length > 1 ? `${baseName}-${i + 1}.pdf` : `${baseName}.pdf`;
     download(name, new Blob([pdf], { type: 'application/pdf' }));
     // Give the browser a moment between downloads so none are dropped.
@@ -443,6 +461,8 @@ function bind() {
   $('pageBreakBtn').onclick = () => insertCommandLine('[[改ページ]]');
   $('blankPageBtn').onclick = () => insertCommandLine('[[白紙]]');
   $('splitPdfAtBlank').onchange = (e) => { state.splitPdfAtBlank = e.target.checked; save(); };
+  $('pdfxExport').onchange = (e) => { state.pdfxExport = e.target.checked; save(); };
+  $('subsetFont').onchange = (e) => { state.subsetFont = e.target.checked; save(); };
   $('illustrationBtn').onclick = () => {
     const imgs = state.images || [];
     if (!imgs.length) { toast('先に下の挿絵欄からPNGを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
