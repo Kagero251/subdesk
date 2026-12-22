@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=125';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=125';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=125';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=125';
-import { loadState, writeState } from './storage.js?v=125';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=125';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=126';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=126';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=126';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=126';
+import { loadState, writeState } from './storage.js?v=126';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=126';
 
 
 
@@ -389,17 +389,17 @@ async function downloadPdf(pages, baseName, buildOpts) {
   if (!segments.length) throw new Error('出力するページがありません');
   for (let i = 0; i < segments.length; i++) {
     let opts = { ...buildOpts, pages: segments[i].pages, pageOffset: segments[i].pageOffset, pdfx: !!state.pdfxExport, pdfxProfile: pdfxProfile?.bytes || null, pdfxProfileStream };
-    // First pass only to learn which glyphs are used, then subset the
-    // font and deflate it (CompressionStream is async), then rebuild
-    // with the pre-deflated subset as fontStream. Glyph IDs are
-    // preserved by the subset, so the second build draws exactly the
-    // same content. Without CompressionStream, keep the full font and
-    // let buildVerticalPdf subset it (uncompressed).
-    const usedGlyphsOut = {};
-    buildVerticalPdf({ ...opts, usedGlyphsOut });
-    const subset = subsetFontBytes(buildOpts.fontBytes, usedGlyphsOut.entries);
-    const subsetStream = await deflateBytes(subset);
-    if (subsetStream) opts = { ...opts, fontBytes: subset, fontStream: subsetStream };
+    // Collect the used glyphs first (layout only — no subsetting or PDF
+    // assembly), then subset the font and deflate it (CompressionStream
+    // is async), then build once with the pre-deflated subset as
+    // fontStream. Glyph IDs are preserved by the subset, so the build
+    // draws exactly the same content. Without CompressionStream, skip
+    // the pre-pass and let buildVerticalPdf subset it (uncompressed).
+    if ('CompressionStream' in window) {
+      const subset = subsetFontBytes(buildOpts.fontBytes, collectUsedGlyphs(opts));
+      const subsetStream = await deflateBytes(subset);
+      if (subsetStream) opts = { ...opts, fontBytes: subset, fontStream: subsetStream };
+    }
     const pdf = buildVerticalPdf(opts);
     const name = segments.length > 1 ? `${baseName}-${i + 1}.pdf` : `${baseName}.pdf`;
     download(name, new Blob([pdf], { type: 'application/pdf' }));

@@ -1,6 +1,7 @@
 // Vertical-PDF builder for the standalone Subdesk.
 // Embeds the TTF (subset to the used glyphs) as a Type0/CIDFontType2 font.
 const MM = 72 / 25.4;
+const hex = (gid) => gid.toString(16).padStart(4, '0').toUpperCase();
 
 export function parseTtfCmap(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -243,7 +244,14 @@ export function splitPages(pages, enabled) {
   return segments;
 }
 
-export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, pdfxProfile = null, pdfxProfileStream = null, usedGlyphsOut = null }) {
+// Lay out every page's content stream, recording which glyphs are drawn
+// (gid -> unicode, in first-use order). With collectOnly, only that glyph
+// recording happens: no content strings are formatted, so callers can
+// learn the used glyphs without subsetting the font or assembling a PDF
+// they would only throw away. Layout decisions (wrapping, dot leaders,
+// overflow checks) are identical either way, so the collected set is
+// exactly what a full build would use.
+function buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pageOffset, pdfx, collectOnly = false }) {
   const pageW = (pageSize === 'B6' ? 134 : 111) * MM, pageH = (pageSize === 'B6' ? 188 : 154) * MM;
   const trim = [3*MM, 3*MM, pageW - 3*MM, pageH - 3*MM];
   const bodySize = 9, advance = 9, pitch = 14;
@@ -255,9 +263,9 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
     if (!used.has(gid)) used.set(gid, cp);
     return gid;
   };
-  const hex = (gid) => gid.toString(16).padStart(4, '0').toUpperCase();
   const glyphCmd = (ch, x, y, size, rotate = false) => {
     const gid = gidOf(ch);
+    if (collectOnly) return '';
     if (!rotate) return `BT /F1 ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm <${hex(gid)}> Tj ET`;
     // rotate 90deg clockwise around the glyph bbox centre, landing it on (x, y)
     const bb = font.bboxes[gid] || { xMin: 0, yMin: 0, xMax: font.unitsPerEm, yMax: font.unitsPerEm * 0.8 };
@@ -278,7 +286,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const contents = pages.map((pageEntry, pi) => {
     const page = Array.isArray(pageEntry) ? pageEntry : pageEntry.columns;
     const pageChapterTitle = Array.isArray(pageEntry) ? chapterTitle : (pageEntry.chapterTitle ?? chapterTitle);
-    const cmds = pdfx ? ['0 0 0 1 k', '0 0 0 1 K'] : [];
+    const cmds = !collectOnly && pdfx ? ['0 0 0 1 k', '0 0 0 1 K'] : [];
     // pageOffset keeps folio numbers (and odd/even sides) continuous with
     // the unsplit sequence when this PDF is one part of a split output.
     const pageIndex = pi + pageOffset;
@@ -304,7 +312,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const scale = Math.min(pageW / img.width, pageH / img.height);
         const w = img.width * scale, h = img.height * scale;
         const x = (pageW - w) / 2, y = (pageH - h) / 2;
-        cmds.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /${imageResources.get(img)} Do Q`);
+        if (!collectOnly) cmds.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /${imageResources.get(img)} Do Q`);
       }
       // Hidden folio at the gutter-side lower corner.
       const hiddenX = odd ? pageW - 3 * MM - 0.7 * MM - textWidth(folio, 7) : 3 * MM + 0.7 * MM;
@@ -355,7 +363,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         const totalLines = entryLines.reduce((a, l) => a + l.length, 0);
         const blockHeight = 22 + 18 + totalLines * 15 + 12;
         let y = Math.min(pageH - 24 * MM, 11 * MM + blockHeight);
-        const rule = (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
+        const rule = collectOnly ? () => {} : (yy) => cmds.push(`${x0.toFixed(2)} ${yy.toFixed(2)} m ${(x0 + width).toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         if (pageEntry.workTitle) { drawHorizontal(pageEntry.workTitle, x0, y + (pageEntry.workSubtitle ? 32 : 22), 15); }
         if (pageEntry.workSubtitle) { drawHorizontal(pageEntry.workSubtitle, x0, y + 21, 8); }
         rule(y + 14); y -= 4;
@@ -411,7 +419,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         }
         if (totalHeight() > maxAvailable) throw new Error('奥付けの項目が多すぎて1ページに収まりません。項目や自由文を減らしてください');
         let y = Math.min(pageH - 30 * MM, Math.max(54 * MM, 13 * MM + totalHeight() + 6));
-        const rule = (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
+        const rule = collectOnly ? () => {} : (yy) => cmds.push(`${left.toFixed(2)} ${yy.toFixed(2)} m ${right.toFixed(2)} ${yy.toFixed(2)} l 0.5 w S`);
         rule(y + 12); y -= 6;
         for (const row of rows) {
           if (row.text) drawHorizontal(row.text, left, y, row.size);
@@ -419,7 +427,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         }
         rule(y + 4);
       }
-      return cmds.join('\n');
+      return collectOnly ? '' : cmds.join('\n');
     }
     drawHorizontal(folio, folioCenterX - textWidth(folio, headSize) / 2, headY, headSize);
     if (head) {
@@ -486,10 +494,22 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
         }
       });
     });
-    return cmds.join('\n');
+    return collectOnly ? '' : cmds.join('\n');
   });
 
-  if (usedGlyphsOut) usedGlyphsOut.entries = [...used.entries()];
+  return { contents, used, imageResources, pageW, pageH, trim };
+}
+
+// The glyphs a build of these pages would draw, as [gid, unicode] entries
+// in first-use order — for subsetting the font before the real build.
+export function collectUsedGlyphs({ font, pages, chapterTitle = '第一章', workTitle = 'テスト作品', pageSize = 'A6', pageOffset = 0 }) {
+  const { used } = buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pageOffset, pdfx: false, collectOnly: true });
+  return [...used.entries()];
+}
+
+export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDFテスト', chapterTitle = '第一章', workTitle = 'テスト作品', deflate = null, fontStream = null, pageSize = 'A6', pageOffset = 0, pdfx = false, pdfxProfile = null, pdfxProfileStream = null }) {
+  const { contents, used, imageResources, pageW, pageH, trim } =
+    buildPageContents({ font, pages, chapterTitle, workTitle, pageSize, pageOffset, pdfx });
   // The embedded font is always a subset (SUBDSK+ tag). Callers may pass
   // fontStream as the already-deflated subset of fontBytes (the browser
   // path, where deflating is async); otherwise subset here and let
