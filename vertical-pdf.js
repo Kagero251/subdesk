@@ -546,7 +546,7 @@ export function buildVerticalPdf({ fontBytes, font, pages, title = '縦書きPDF
   const bbox = [0, -200, 1000, 900];
   const objs = new Map();
   objs.set(catalogId, pdfx
-    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (JapanColor2001Uncoated) /OutputCondition (Japan Color 2001 Uncoated) /RegistryName (http://www.color.org) /Info (Japan Color 2001 Uncoated) /DestOutputProfile ${iccId} 0 R >>] >>`
+    ? `<< /Type /Catalog /Pages ${pagesId} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (JapanColor2001Coated) /OutputCondition (Japan Color 2001 Coated) /RegistryName (http://www.color.org) /Info (Japan Color 2001 Coated) /DestOutputProfile ${iccId} 0 R >>] >>`
     : `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   if (pdfx) {
     // Embed the real profile unaltered (only Flate-compressed as a stream).

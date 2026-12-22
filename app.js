@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=120';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=120';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=120';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=120';
-import { loadState, writeState } from './storage.js?v=120';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=120';
+import { layoutVertical, buildVerticalPdf, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=121';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=121';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=121';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=121';
+import { loadState, writeState } from './storage.js?v=121';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=121';
 
 
 
@@ -382,7 +382,7 @@ async function resolveIllustrations(pages) {
 // is on. Returns how many files were downloaded.
 async function downloadPdf(pages, baseName, buildOpts) {
   const segments = splitPages(pages, !!state.splitPdfAtBlank);
-  // PDF/X-1a embeds the real Japan Color 2001 Uncoated profile (deflated
+  // PDF/X-1a embeds the real Japan Color 2001 Coated profile (deflated
   // once here; buildVerticalPdf is synchronous).
   const pdfxProfile = state.pdfxExport ? await loadCmykProfile() : null;
   const pdfxProfileStream = pdfxProfile ? await deflateBytes(pdfxProfile.bytes) : null;

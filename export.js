@@ -1,6 +1,6 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=120';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=120';
-import { loadCmykProfile } from './cmyk.js?v=120';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=121';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=121';
+import { loadCmykProfile } from './cmyk.js?v=121';
 
 export { loadCmykProfile };
 
@@ -193,7 +193,7 @@ export async function prepareIllustration(dataUrl, { cmykProfile = null } = {}) 
   if (cmykProfile) {
     // PDF/X-1a: always decode, composite alpha onto white (no transparency
     // / SMask allowed), and convert sRGB -> DeviceCMYK through the real
-    // Japan Color 2001 Uncoated ICC profile (B2A1 LUT). Not lossless.
+    // Japan Color 2001 Coated ICC profile (B2A1 LUT). Not lossless.
     const { color, alpha, colorChannels, outDepth } = await decodePng(png);
     const sampleAt = (buf, i) => outDepth === 16 ? buf[i * 2] : buf[i]; // 16-bit -> 8-bit (lossy)
     const pixelRgb = (px) => {

@@ -1,5 +1,5 @@
 // sRGB -> CMYK conversion through a real ICC output profile
-// (JapanColor2001Uncoated.icc, Japan Color 2001 Uncoated).
+// (JapanColor2001Coated.icc, Japan Color 2001 Coated).
 //
 // The profile is used unaltered: it is embedded as-is in the PDF/X-1a
 // OutputIntent, and its B2A1 (relative colorimetric) LUT drives the
@@ -7,15 +7,15 @@
 // Distributed under the Adobe Color Profile Bundling Agreement, which
 // permits distribution standalone, embedded in digital image files, and
 // bundled with application software subject to its Section 3 terms
-// (see JapanColor2001Uncoated-LICENSE.txt). The profile must not be
+// (see JapanColor2001Coated-LICENSE.txt). The profile must not be
 // modified, and must be referenced by its ICC profile description string.
 //
 // Conversion path: sRGB (assumed source, PNGs carry no profile handling
 // here) -> XYZ D65 -> Bradford adaptation to D50 -> CIELAB (ICC PCS) ->
 // profile input tables -> CLUT (trilinear) -> output tables -> CMYK.
 
-export const CMYK_PROFILE_NAME = 'Japan Color 2001 Uncoated';
-export const CMYK_PROFILE_FILE = 'JapanColor2001Uncoated.icc';
+export const CMYK_PROFILE_NAME = 'Japan Color 2001 Coated';
+export const CMYK_PROFILE_FILE = 'JapanColor2001Coated.icc';
 // No fallback URL: this profile is not in the ICC Profile Registry, so
 // the bundled file (distributed under the Adobe bundling agreement) is
 // the only source. It must be published alongside the app.
