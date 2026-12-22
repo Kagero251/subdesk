@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=81';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=81';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=81';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=81';
-import { loadState, writeState } from './storage.js?v=81';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=81';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=82';
+import { download, loadFont, releaseFont, colophonLines } from './export.js?v=82';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=82';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=82';
+import { loadState, writeState } from './storage.js?v=82';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=82';
 
 
 
@@ -78,11 +78,20 @@ function scheduleSync() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => uploadSync(false), 3000);
 }
-const localHasData = () => state.works.length > 1
-  || state.chapters.some((c) => (c.body || '').trim() || c.synopsis || c.memo)
-  || state.notes.length > 0 || state.timeline.length > 0
-  || state.relations.length > 0 || state.progress.length > 0
-  || state.works.some((w) => w.memo || (w.colophon && Object.keys(w.colophon).length));
+const localHasData = () => {
+  // Untouched initial state only: no works, or one default work with one
+  // empty default chapter and nothing else. Any title/metadata edit counts.
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length) return true;
+  if (state.works.length === 0) return state.chapters.length > 0;
+  if (state.works.length > 1) return true;
+  const w = state.works[0];
+  if (w.title !== '新しい作品' || w.memo || w.author || w.publisher || w.contact) return true;
+  if (w.colophon && Object.keys(w.colophon).length) return true;
+  if (state.chapters.length > 1) return true;
+  const c = state.chapters[0];
+  if (!c) return false;
+  return !(c.title === '第一章' && !c.body && !c.synopsis && !c.memo);
+};
 async function downloadSyncIfNewer() {
   if (!syncConnected() || dbBlocked) return 'skipped';
   clearTimeout(syncTimer); syncTimer = null;
@@ -435,7 +444,9 @@ function bind() {
   };
   $('syncDownloadBtn').onclick = async () => {
     if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
+    clearTimeout(syncTimer); syncTimer = null; syncReady = false;
     try {
+      await uploadQueue;
       const remote = await syncDownload();
       if (!remote) { toast('Dropbox側にデータがありません'); return; }
       if (!confirm('Dropbox側のデータを取り込んで、この端末のデータを上書きしますか？')) return;
