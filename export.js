@@ -1,6 +1,6 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=119';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=119';
-import { loadCmykProfile } from './cmyk.js?v=119';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=120';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=120';
+import { loadCmykProfile } from './cmyk.js?v=120';
 
 export { loadCmykProfile };
 
@@ -196,8 +196,7 @@ export async function prepareIllustration(dataUrl, { cmykProfile = null } = {}) 
     // Japan Color 2001 Uncoated ICC profile (B2A1 LUT). Not lossless.
     const { color, alpha, colorChannels, outDepth } = await decodePng(png);
     const sampleAt = (buf, i) => outDepth === 16 ? buf[i * 2] : buf[i]; // 16-bit -> 8-bit (lossy)
-    const out = new Uint8Array(png.width * png.height * 4);
-    for (let px = 0; px < png.width * png.height; px++) {
+    const pixelRgb = (px) => {
       let r, g, b;
       if (colorChannels === 1) { r = g = b = sampleAt(color, px); }
       else { r = sampleAt(color, px * 3); g = sampleAt(color, px * 3 + 1); b = sampleAt(color, px * 3 + 2); }
@@ -207,7 +206,21 @@ export async function prepareIllustration(dataUrl, { cmykProfile = null } = {}) 
         g = Math.round(g * a + 255 * (1 - a));
         b = Math.round(b * a + 255 * (1 - a));
       }
-      const cmyk = cmykProfile.convert(r, g, b);
+      return [r, g, b];
+    };
+    // Monochrome / grayscale illustrations (every composited pixel has
+    // R=G=B, including grayscale PNGs) stay on the K plate only, so black
+    // is K100% like the body text and grays get no CMY colour cast or
+    // registration risk. Colour illustrations use the profile as before.
+    let grayscale = true;
+    for (let px = 0; px < png.width * png.height; px++) {
+      const [r, g, b] = pixelRgb(px);
+      if (r !== g || g !== b) { grayscale = false; break; }
+    }
+    const out = new Uint8Array(png.width * png.height * 4);
+    for (let px = 0; px < png.width * png.height; px++) {
+      const [r, g, b] = pixelRgb(px);
+      const cmyk = grayscale ? [0, 0, 0, 255 - r] : cmykProfile.convert(r, g, b);
       out[px * 4] = cmyk[0];
       out[px * 4 + 1] = cmyk[1];
       out[px * 4 + 2] = cmyk[2];
