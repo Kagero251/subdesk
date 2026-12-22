@@ -8,11 +8,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=115">
+<link rel="stylesheet" href="style.css?v=116">
 </head>
 <body>
 <header>
-  <div class="brand">サブデスク <span>ver.1.15</span></div>
+  <div class="brand">サブデスク <span>ver.1.16</span></div>
   <div class="header-actions">
     <button id="exportBtn" type="button">書き出し</button>
     <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/json,.json" hidden></label>
@@ -30,6 +30,7 @@
       <button id="deleteWorkBtn" class="danger-left" type="button">削除</button>
     </div>
     <input id="workTitle" type="text" placeholder="作品タイトル（新しいタイトルで新しい作品）">
+    <input id="colophonSubtitle" type="text" placeholder="副題">
     <div class="row">
       <select id="chapterSelect" aria-label="章"></select>
       <button id="newChapterBtn" type="button">＋章</button>
@@ -78,7 +79,6 @@
     </details>
     <p class="muted">注意書き・奥付け</p>
     <textarea id="noticePageText" class="small" placeholder="注意書きページの文言"></textarea>
-    <input id="colophonSubtitle" type="text" placeholder="副題">
     <p class="muted">発行履歴 <button id="addIssueBtn" type="button">＋追加</button></p>
     <div id="issueRows"></div>
     <p class="muted">発行・印刷など <button id="addPublishBtn" type="button">＋追加</button></p>
@@ -155,6 +155,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=115"></script>
+<script type="module" src="app.js?v=116"></script>
 </body>
 </html>
