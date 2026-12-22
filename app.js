@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=86';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=86';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=86';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=86';
-import { loadState, writeState } from './storage.js?v=86';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=86';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=87';
+import { download, loadFont, releaseFont, colophonLines } from './export.js?v=87';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=87';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=87';
+import { loadState, writeState } from './storage.js?v=87';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=87';
 
 
 
@@ -77,7 +77,7 @@ function uploadSync(showToast = false) {
   return uploadQueue;
 }
 function scheduleSync() {
-  if (!syncConnected()) return;
+  if (suppressEditedFlag || !syncConnected()) return;
   localStorage.setItem('subdesk-local-changed-at', new Date().toISOString());
   if (!syncReady) return;
   clearTimeout(syncTimer);
@@ -635,8 +635,13 @@ async function init() {
       return;
     }
   }
+  if (saved && !localStorage.getItem('subdesk-edited') && !localStorage.getItem('subdesk-initial-sample')) {
+    // Data saved before the edited flag existed: treat conservatively.
+    localStorage.setItem('subdesk-edited', '1');
+  }
   if (!state.works.length) {
     suppressEditedFlag = true;
+    localStorage.setItem('subdesk-initial-sample', '1');
     newWork('はじめの作品');
     if (chapter()) chapter().body = '　ここに本文を書きます。｜黄昏《たそがれ》のルビや《《傍点》》も使えます。';
     save();
