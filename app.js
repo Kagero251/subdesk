@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=83';
-import { download, loadFont, releaseFont, colophonLines } from './export.js?v=83';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=83';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=83';
-import { loadState, writeState } from './storage.js?v=83';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=83';
+import { layoutVertical, buildVerticalPdf } from './vertical-pdf.js?v=84';
+import { download, loadFont, releaseFont, colophonLines } from './export.js?v=84';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=84';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=84';
+import { loadState, writeState } from './storage.js?v=84';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=84';
 
 
 
@@ -90,8 +90,16 @@ const localHasData = () => {
   if (state.chapters.length > 1) return true;
   const c = state.chapters[0];
   if (!c) return false;
-  return !(c.title === '第一章' && !c.body && !c.synopsis && !c.memo);
+  return !(c.title === '第一章' && !c.body && !c.synopsis && !c.memo && (c.status || 'draft') === 'draft');
 };
+let syncBusy = false;
+async function importRemoteState(remoteData) {
+  clearTimeout(saveTimer); saveTimer = null;
+  await saveQueue;
+  const validated = validateState(remoteData);
+  await writeState(validated);
+  state = validated;
+}
 async function downloadSyncIfNewer() {
   if (!syncConnected() || dbBlocked) return 'skipped';
   clearTimeout(syncTimer); syncTimer = null;
@@ -109,8 +117,7 @@ async function downloadSyncIfNewer() {
           return 'cancelled';
         }
       }
-      state = validateState(remoteData);
-      await writeState(state);
+      await importRemoteState(remoteData);
       if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
       localStorage.setItem('subdesk-last-sync-at', remoteData.exportedAt);
       localStorage.setItem('subdesk-local-changed-at', remoteData.exportedAt);
@@ -430,6 +437,8 @@ function bind() {
   };
   $('syncUploadBtn').onclick = async () => {
     if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
+    if (syncBusy) return;
+    syncBusy = true; $('syncUploadBtn').disabled = true; $('syncDownloadBtn').disabled = true;
     try {
       const remote = await syncDownload();
       const storedRev = localStorage.getItem('subdesk-sync-rev') || null;
@@ -440,18 +449,19 @@ function bind() {
       syncReady = true;
       await uploadSync(true);
     } catch (err) { toast(err.message); }
-    renderSyncState();
+    finally { syncBusy = false; $('syncUploadBtn').disabled = false; $('syncDownloadBtn').disabled = false; renderSyncState(); }
   };
   $('syncDownloadBtn').onclick = async () => {
     if (!syncConnected()) { toast('先にDropboxに接続してください'); return; }
+    if (syncBusy) return;
+    syncBusy = true; $('syncUploadBtn').disabled = true; $('syncDownloadBtn').disabled = true;
     clearTimeout(syncTimer); syncTimer = null; syncReady = false;
     try {
       await uploadQueue;
       const remote = await syncDownload();
       if (!remote) { toast('Dropbox側にデータがありません'); return; }
       if (!confirm('Dropbox側のデータを取り込んで、この端末のデータを上書きしますか？')) return;
-      state = validateState(remote.data);
-      await writeState(state);
+      await importRemoteState(remote.data);
       if (remote.rev) localStorage.setItem('subdesk-sync-rev', remote.rev);
       if (remote.data.exportedAt) {
         localStorage.setItem('subdesk-last-sync-at', remote.data.exportedAt);
@@ -461,7 +471,7 @@ function bind() {
       render();
       toast('Dropboxから読み込みました');
     } catch (err) { toast(err.message); }
-    renderSyncState();
+    finally { syncBusy = false; $('syncUploadBtn').disabled = false; $('syncDownloadBtn').disabled = false; renderSyncState(); }
   };
   $('syncDisconnectBtn').onclick = () => { syncDisconnect(); renderSyncState(); toast('Dropboxの接続を切りました'); };
   $('exportBtn').onclick = () => {
