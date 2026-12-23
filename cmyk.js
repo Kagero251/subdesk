@@ -218,6 +218,21 @@ function labToCmyk01(b2aLut, L, a, b) {
 }
 
 
+// Total ink limit for the sRGB -> CMYK conversion (the main route for
+// illustrations since ver.1.31): saturated dark colours can exceed
+// 330% total ink through the profile LUT, so scale all four channels
+// down proportionally to at most 300%. On the user's sample this
+// changed colour negligibly (only the darkest ~3% of pixels were
+// capped). The CMYK PSD paths are not capped.
+const TOTAL_INK_LIMIT = 3.0; // 300%
+
+function capTotalInk(cmyk01) {
+  const total = cmyk01[0] + cmyk01[1] + cmyk01[2] + cmyk01[3];
+  if (total <= TOTAL_INK_LIMIT) return cmyk01;
+  const scale = TOTAL_INK_LIMIT / total;
+  return cmyk01.map((v) => v * scale);
+}
+
 function makeConverter(convertLab) {
   // Cache: illustrations repeat colours a lot (flat areas, line art).
   const cache = new Map();
@@ -229,7 +244,9 @@ function makeConverter(convertLab) {
     // near-white to no ink so white illustration backgrounds stay clean.
     if (r >= 254 && g >= 254 && b >= 254) return [0, 0, 0, 0];
     const [L, a, bb] = srgbToLab(r, g, b);
-    const cmyk = convertLab(L, a, bb).map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
+    // Floor (not round) so the capped total stays within the limit.
+    const cmyk = capTotalInk(convertLab(L, a, bb))
+      .map((v) => Math.floor(Math.min(1, Math.max(0, v)) * 255));
     if (cache.size < 1 << 20) cache.set(key, cmyk);
     return cmyk;
   };
