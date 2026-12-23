@@ -1,7 +1,7 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=142';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=142';
-import { loadCmykProfile } from './cmyk.js?v=142';
-import { isStoredIllustration, decodeStoredIllustration } from './psd.js?v=142';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=143';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=143';
+import { loadCmykProfile } from './cmyk.js?v=143';
+import { isStoredIllustration, decodeStoredIllustration } from './psd.js?v=143';
 
 export { loadCmykProfile };
 

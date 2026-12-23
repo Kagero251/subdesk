@@ -1,10 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=142';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=142';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=142';
-import { packData, unpackData } from './zip.js?v=142';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=142';
-import { loadState, writeState } from './storage.js?v=142';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=142';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=143';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=143';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=143';
+import { packData, unpackData } from './zip.js?v=143';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=143';
+import { loadState, writeState } from './storage.js?v=143';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=143';
 
 
 
@@ -227,7 +227,8 @@ async function renderSizeBreakdown() {
   });
   const zipState = { ...state, images: zipImages };
   const jsonRaw = new TextEncoder().encode(JSON.stringify(
-    { schemaVersion: SCHEMA_VERSION, exportedAt: '', state: zipState }));
+    { schemaVersion: SCHEMA_VERSION, exportedAt: '', state: zipState },
+    (k, v) => k === '_chars' ? undefined : v));
   let jsonSize = jsonRaw.length;
   if ('CompressionStream' in globalThis) {
     const stream = new Blob([jsonRaw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
