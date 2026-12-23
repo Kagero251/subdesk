@@ -12,7 +12,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">サブデスク <span>ver.1.31</span></div>
+  <div class="brand">サブデスク <span>ver.1.32</span></div>
   <div class="header-actions">
     <button id="exportBtn" type="button">書き出し</button>
     <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/json,.json" hidden></label>
@@ -57,7 +57,7 @@
       <label style="display:block;margin:10px 0"><input type="checkbox" id="splitPdfAtBlank"> 挿入した白紙の前後でPDFを分割</label>
       <label style="display:block;margin:10px 0"><input type="checkbox" id="pdfxExport"> PDF/X-1a形式で出力（Japan Color 2001 Coated）</label>
       <label style="display:block;margin:10px 0"><input type="checkbox" id="genericCmykSource"> 挿絵PSDはGeneric CMYK Profile前提（PDF/X-1a時に変換）</label>
-      <p class="muted">挿絵はPNGとPSDを受け付けます。PSDは統合画像だけを保存し、レイヤーは保持しません（元のPSDは手元に残してください）。CMYKのPSDはCMYKの値をそのまま保持します（PNGはCMYKを持てず、Display P3などのRGBになります）。通常PDFではCMYKの値をそのまま埋め込みます。PDF/X-1aでは、上のGeneric CMYK Profile前提チェックがOFFならCMYKの値をそのまま入れ、ONならPSDに埋め込まれたICCプロファイル（Generic CMYK Profile想定）からJapan Color 2001 Coatedへ変換します。ONのときは「ICCプロファイルの埋め込み」を入れて書き出したPSDが必要です（埋め込まれていない挿絵があると出力時にエラーになります）。モノクロ（K版のみ）の挿絵は変換せずK版のままです。PNGとRGBのPSDはsRGB前提で、PDF/X-1aではJapan Color 2001 Coatedへ変換し、総インキ量は300%を上限にします（埋め込まれたカラープロファイルは読みません。Display P3やAdobe RGBで書き出したPNGは色が変わることがあるので、sRGBで書き出してください）。PDF/X-1aでは透過は白背景に合成され、プロファイル埋め込みのためPDFは約0.4MB大きくなります。入稿可否は印刷所の基準にもよるので、事前に確認してください。</p>
+      <p class="muted">挿絵はsRGB（IEC61966-2.1）で書き出したPNGが本線です。PDF/X-1aではJapan Color 2001 Coatedへ変換し、総インキ量は300%を上限にします。透過は白背景に合成されます。モノクロ挿絵はK版のみになります。入稿可否は印刷所の基準にもよるので、事前に確認してください。</p>
       <p class="muted">本文に [[挿絵:名前]] とだけ書いた行があると、PDFで全面挿絵ページ（隠しノンブル）になります。[[白紙]] の行は完全白紙ページ（隠しノンブル）、[[改ページ]] の行は通常ノンブルで改ページします。上のチェックを入れると、PDF出力時に [[白紙]] の前後でファイルを分割します（白紙自体は含まれず、ノンブルは通し番号のまま）。注意書きの後の白紙や改ページの白紙では分割しません。挿絵は全データ書き出しとDropbox同期にも含まれます（枚数が多いと同期が重くなります）。</p>
     </details>
     <div class="row output-row">
