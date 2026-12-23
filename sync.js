@@ -1,4 +1,4 @@
-import { packData, unpackData } from './zip.js?v=140';
+import { packData, unpackData } from './zip.js?v=141';
 // Dropbox app-folder sync (OAuth2 PKCE, no client secret).
 // Payload is the ZIP form (see zip.js); legacy JSON payloads still read.
 const KEY_APP = 'subdesk-dropbox-app-key';

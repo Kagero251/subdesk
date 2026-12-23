@@ -8,11 +8,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=140">
+<link rel="stylesheet" href="style.css?v=141">
 </head>
 <body>
 <header>
-  <div class="brand">サブデスク <span>ver.1.40</span></div>
+  <div class="brand">サブデスク <span>ver.1.41</span></div>
   <div class="header-actions">
     <button id="exportBtn" type="button">書き出し</button>
     <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/zip,.zip,application/json,.json" hidden></label>
@@ -69,7 +69,7 @@
     <details id="sizeBox">
       <summary>データ容量</summary>
       <div id="sizeList" class="list"></div>
-      <p class="muted">全データの容量の内訳です。書き出しとDropbox同期はZIP形式で、挿絵は元のPNGのまま入ります（表示はZIP化前の換算で、実際のファイルは挿絵の分だけ約25%軽くなります）。</p>
+      <p class="muted">書き出しZIP（Dropbox同期も同じ形式）の容量の内訳です。挿絵は元のPNGのまま、テキストは圧縮されて入ります。作品ごとのテキストは圧縮前の目安なので、合計とは一致しません。</p>
     </details>
     <details id="syncBox">
       <summary>Dropbox同期 <span id="syncState" class="muted"></span></summary>
@@ -160,6 +160,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=140"></script>
+<script type="module" src="app.js?v=141"></script>
 </body>
 </html>

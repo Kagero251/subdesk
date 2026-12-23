@@ -1,10 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=140';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=140';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=140';
-import { packData, unpackData } from './zip.js?v=140';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=140';
-import { loadState, writeState } from './storage.js?v=140';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=140';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=141';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=141';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=141';
+import { packData, unpackData } from './zip.js?v=141';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=141';
+import { loadState, writeState } from './storage.js?v=141';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=141';
 
 
 
@@ -192,22 +192,48 @@ async function judgeExistingImages() {
   if (changed) { save(); render(); }
 }
 
-// ---- data size breakdown (ver.1.39) ----
-// Approximate byte sizes as stored in the export JSON. Computed only
-// when the データ容量 box is opened, so typing never pays for it.
+// ---- data size breakdown (ver.1.39, ZIP-based since ver.1.41) ----
+// Approximate sizes as they land in the export ZIP: illustrations at
+// their binary size (no base64 inflation), text as the deflated JSON.
+// Computed only when the データ容量 box is opened.
 const fmtSize = (bytes) => bytes <= 0 ? '0KB' : bytes >= 1024 * 1024
   ? `${(bytes / 1024 / 1024).toFixed(1)}MB`
   : `${Math.max(1, Math.round(bytes / 1024))}KB`;
 const jsonBytes = (value) => new TextEncoder().encode(
   JSON.stringify(value, (k, v) => k === '_chars' ? undefined : v) || '').length;
-function renderSizeBreakdown() {
+// Binary size behind a base64 data URL, without decoding it.
+const dataUrlBytes = (dataUrl) => {
+  if (!dataUrl) return 0;
+  const base64 = String(dataUrl).split(',')[1] || '';
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return Math.floor(base64.length / 4) * 3 - padding;
+};
+async function renderSizeBreakdown() {
   const images = state.images || [];
-  const imageBytes = (img) => (img.data?.length || 0) + (img.preview?.length || 0);
-  const total = jsonBytes({ schemaVersion: SCHEMA_VERSION, exportedAt: '', state });
+  const imageBytes = (img) => dataUrlBytes(img.data) + dataUrlBytes(img.preview);
   const imagesTotal = images.reduce((sum, img) => sum + imageBytes(img), 0);
+  // ZIP total estimate: deflated JSON (image records as file refs,
+  // as packData writes them) + image bytes + ZIP headers.
+  const zipState = JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v));
+  let overhead = 22;
+  for (const img of zipState.images || []) {
+    const name = `images/${img.id}.${String(img.data).includes('vnd.subdesk') ? 'bin' : 'png'}`;
+    overhead += 76 + name.length * 2;
+    img.file = name; delete img.data;
+    if (img.preview) { overhead += 76 + (name.length + 8) * 2; img.previewFile = `images/${img.id}-preview.png`; delete img.preview; }
+  }
+  const jsonRaw = new TextEncoder().encode(JSON.stringify(
+    { schemaVersion: SCHEMA_VERSION, exportedAt: '', state: zipState }));
+  let jsonSize = jsonRaw.length;
+  if ('CompressionStream' in globalThis) {
+    const stream = new Blob([jsonRaw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    jsonSize = (await new Response(stream).arrayBuffer()).byteLength;
+  }
+  const total = jsonSize + imagesTotal + overhead + 76 + 'subdesk.json'.length * 2;
   const rows = [];
-  rows.push(`<div class="item"><span>全体（ZIP化前）</span><small>約${fmtSize(total)}</small></div>`);
-  rows.push(`<div class="item"><span>挿絵 合計（${images.length}枚）</span><small>約${fmtSize(imagesTotal)}（うちbase64増し分 約${fmtSize(imagesTotal / 4)}）</small></div>`);
+  rows.push(`<div class="item"><span>全体（書き出しZIP）</span><small>約${fmtSize(total)}</small></div>`);
+  rows.push(`<div class="item"><span>挿絵 合計（${images.length}枚）</span><small>約${fmtSize(imagesTotal)}</small></div>`);
+  rows.push(`<div class="item"><span>テキスト・設定（JSON圧縮後）</span><small>約${fmtSize(jsonSize)}</small></div>`);
   const textBytesFor = (workId) => ['chapters', 'notes', 'timeline', 'relations', 'progress']
     .reduce((sum, key) => sum + jsonBytes((state[key] || []).filter((i) => (workId === null ? i.workId == null : i.workId === workId))), 0);
   for (const w of state.works) {
