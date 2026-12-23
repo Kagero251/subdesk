@@ -8,11 +8,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=138">
+<link rel="stylesheet" href="style.css?v=139">
 </head>
 <body>
 <header>
-  <div class="brand">サブデスク <span>ver.1.38</span></div>
+  <div class="brand">サブデスク <span>ver.1.39</span></div>
   <div class="header-actions">
     <button id="exportBtn" type="button">書き出し</button>
     <label class="file-btn">読み込み<input id="importFile" type="file" accept="application/json,.json" hidden></label>
@@ -66,6 +66,11 @@
       <button id="workPdfBtn" type="button">作品全体PDF</button>
       <label>判型 <select id="pageSize"><option value="A6">A6</option><option value="B6">B6</option></select></label>
     </div>
+    <details id="sizeBox">
+      <summary>データ容量</summary>
+      <div id="sizeList" class="list"></div>
+      <p class="muted">書き出しJSON（全データ）の容量の内訳です。挿絵はbase64で入るため、元のPNGより約33%大きくなっています。</p>
+    </details>
     <details id="syncBox">
       <summary>Dropbox同期 <span id="syncState" class="muted"></span></summary>
       <input id="dropboxAppKey" type="text" placeholder="Dropbox App key">
@@ -155,6 +160,6 @@
   </section>
 </main>
 <div id="toast" role="status"></div>
-<script type="module" src="app.js?v=138"></script>
+<script type="module" src="app.js?v=139"></script>
 </body>
 </html>

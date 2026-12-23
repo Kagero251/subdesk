@@ -1,9 +1,9 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=138';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=138';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=138';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=138';
-import { loadState, writeState } from './storage.js?v=138';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=138';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=139';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=139';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=139';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=139';
+import { loadState, writeState } from './storage.js?v=139';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=139';
 
 
 
@@ -189,6 +189,41 @@ async function judgeExistingImages() {
   }
   monoJudging = false;
   if (changed) { save(); render(); }
+}
+
+// ---- data size breakdown (ver.1.39) ----
+// Approximate byte sizes as stored in the export JSON. Computed only
+// when the データ容量 box is opened, so typing never pays for it.
+const fmtSize = (bytes) => bytes <= 0 ? '0KB' : bytes >= 1024 * 1024
+  ? `${(bytes / 1024 / 1024).toFixed(1)}MB`
+  : `${Math.max(1, Math.round(bytes / 1024))}KB`;
+const jsonBytes = (value) => new TextEncoder().encode(
+  JSON.stringify(value, (k, v) => k === '_chars' ? undefined : v) || '').length;
+function renderSizeBreakdown() {
+  const images = state.images || [];
+  const imageBytes = (img) => (img.data?.length || 0) + (img.preview?.length || 0);
+  const total = jsonBytes({ schemaVersion: SCHEMA_VERSION, exportedAt: '', state });
+  const imagesTotal = images.reduce((sum, img) => sum + imageBytes(img), 0);
+  const rows = [];
+  rows.push(`<div class="item"><span>全体（書き出しJSON）</span><small>約${fmtSize(total)}</small></div>`);
+  rows.push(`<div class="item"><span>挿絵 合計（${images.length}枚）</span><small>約${fmtSize(imagesTotal)}（うちbase64増し分 約${fmtSize(imagesTotal / 4)}）</small></div>`);
+  const textBytesFor = (workId) => ['chapters', 'notes', 'timeline', 'relations', 'progress']
+    .reduce((sum, key) => sum + jsonBytes((state[key] || []).filter((i) => (workId === null ? i.workId == null : i.workId === workId))), 0);
+  for (const w of state.works) {
+    const imgs = images.filter((i) => i.workId === w.id);
+    const imgSize = imgs.reduce((sum, img) => sum + imageBytes(img), 0);
+    rows.push(`<div class="item"><span>${esc(w.title || '（無題）')}</span><small>テキスト 約${fmtSize(textBytesFor(w.id))}／挿絵 ${imgs.length}枚 約${fmtSize(imgSize)}</small></div>`);
+  }
+  const common = images.filter((i) => i.workId === undefined);
+  if (common.length) {
+    rows.push(`<div class="item"><span>共通の挿絵</span><small>${common.length}枚 約${fmtSize(common.reduce((sum, img) => sum + imageBytes(img), 0))}</small></div>`);
+  }
+  const uncatText = textBytesFor(null);
+  const uncatImgs = images.filter((i) => i.workId === null);
+  if (uncatText > 1024 || uncatImgs.length) {
+    rows.push(`<div class="item"><span>未分類</span><small>テキスト 約${fmtSize(uncatText)}／挿絵 ${uncatImgs.length}枚 約${fmtSize(uncatImgs.reduce((sum, img) => sum + imageBytes(img), 0))}</small></div>`);
+  }
+  $('sizeList').innerHTML = rows.join('');
 }
 
 function render() {
@@ -666,6 +701,7 @@ function bind() {
     finally { syncBusy = false; $('syncUploadBtn').disabled = false; $('syncDownloadBtn').disabled = false; renderSyncState(); }
   };
   $('syncDisconnectBtn').onclick = () => { syncDisconnect(); renderSyncState(); toast('Dropboxの接続を切りました'); };
+  $('sizeBox').addEventListener('toggle', (e) => { if (e.target.open) renderSizeBreakdown(); });
   $('exportBtn').onclick = () => {
     const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) };
     download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
