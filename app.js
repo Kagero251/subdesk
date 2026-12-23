@@ -1,10 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=141';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=141';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=141';
-import { packData, unpackData } from './zip.js?v=141';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=141';
-import { loadState, writeState } from './storage.js?v=141';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=141';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=142';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=142';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=142';
+import { packData, unpackData } from './zip.js?v=142';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=142';
+import { loadState, writeState } from './storage.js?v=142';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=142';
 
 
 
@@ -214,14 +214,18 @@ async function renderSizeBreakdown() {
   const imagesTotal = images.reduce((sum, img) => sum + imageBytes(img), 0);
   // ZIP total estimate: deflated JSON (image records as file refs,
   // as packData writes them) + image bytes + ZIP headers.
-  const zipState = JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v));
+  // Shallow copy with image records replaced by file refs, so the
+  // base64 payloads are never duplicated just to measure size.
   let overhead = 22;
-  for (const img of zipState.images || []) {
-    const name = `images/${img.id}.${String(img.data).includes('vnd.subdesk') ? 'bin' : 'png'}`;
+  const zipImages = images.map((img) => {
+    const { data, preview, ...rest } = img;
+    const name = `images/${img.id}.${String(data).includes('vnd.subdesk') ? 'bin' : 'png'}`;
     overhead += 76 + name.length * 2;
-    img.file = name; delete img.data;
-    if (img.preview) { overhead += 76 + (name.length + 8) * 2; img.previewFile = `images/${img.id}-preview.png`; delete img.preview; }
-  }
+    rest.file = name;
+    if (preview) { overhead += 76 + (name.length + 8) * 2; rest.previewFile = `images/${img.id}-preview.png`; }
+    return rest;
+  });
+  const zipState = { ...state, images: zipImages };
   const jsonRaw = new TextEncoder().encode(JSON.stringify(
     { schemaVersion: SCHEMA_VERSION, exportedAt: '', state: zipState }));
   let jsonSize = jsonRaw.length;
