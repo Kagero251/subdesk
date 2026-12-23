@@ -1,5 +1,5 @@
 import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=130';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=130';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=130';
 import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=130';
 import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=130';
 import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=130';
@@ -170,7 +170,25 @@ function countChars(text) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ---------- render ----------
+
+let monoJudging = false;
+const monoJudgeFailed = new Set();
+async function judgeExistingImages() {
+  if (monoJudging) return;
+  const targets = (state.images || []).filter((i) => i.mono === undefined && !monoJudgeFailed.has(i.id));
+  if (!targets.length) return;
+  monoJudging = true;
+  let changed = false;
+  for (const img of targets) {
+    try { img.mono = await judgeMonochrome(img.data); changed = true; }
+    catch { monoJudgeFailed.add(img.id); }
+  }
+  monoJudging = false;
+  if (changed) { save(); render(); }
+}
+
 function render() {
+  judgeExistingImages();
   const ws = $('workSelect');
   ws.innerHTML = state.works.map((w) => `<option value="${w.id}">${esc(w.title || '（無題）')}</option>`).join('')
     + '<option value="0">（未分類）</option>';
@@ -282,11 +300,11 @@ function render() {
   $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
   $('pdfxExport').checked = !!state.pdfxExport;
   $('genericCmykSource').checked = !!state.genericCmykSource;
-  const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}:${(i.preview || '').length}`).join('|');
+  const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}:${(i.preview || '').length}:${i.mono}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
     $('illustrationList').innerHTML = (state.images || []).map((img) =>
-      `<div class="item image-item"><img alt="" src="${img.preview || img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${img.format === 'psd' ? `PSD・${{ cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[img.colorMode] || ''}${img.iccName ? `・ICC: ${esc(img.iccName)}` : img.colorMode === 'cmyk' ? '・ICCなし' : ''} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
+      `<div class="item image-item"><img alt="" src="${img.preview || img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${img.mono === true ? 'モノクロ（K版のみ） ' : img.mono === false ? 'カラー ' : '判定中… '}${img.format === 'psd' ? `PSD・${{ cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[img.colorMode] || ''}${img.iccName ? `・ICC: ${esc(img.iccName)}` : img.colorMode === 'cmyk' ? '・ICCなし' : ''} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
       || '<p class="muted">挿絵はまだありません</p>';
     document.querySelectorAll('[data-illus-insert]').forEach((b) => b.onclick = () => {
       const img = (state.images || []).find((i) => i.id === Number(b.dataset.illusInsert));
@@ -516,6 +534,8 @@ function bind() {
         };
         detail = 'PNG';
       }
+      record.mono = await judgeMonochrome(record.data);
+      detail += record.mono ? '・モノクロ（K版のみ）' : '・カラー';
       state.images = state.images || [];
       const existing = state.images.find((i) => i.name === name);
       if (existing) {

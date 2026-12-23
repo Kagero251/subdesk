@@ -54,6 +54,7 @@ export function validateState(data) {
     }
     if (img.format !== undefined && !['png', 'psd'].includes(img.format)) throw new Error('挿絵の形式が不正です');
     if (img.colorMode !== undefined && !['cmyk', 'rgb', 'gray'].includes(img.colorMode)) throw new Error('挿絵のカラーモードが不正です');
+    if (img.mono !== undefined && typeof img.mono !== 'boolean') throw new Error('挿絵のモノクロ判定が不正です');
     if (img.iccName !== undefined && img.iccName !== null && typeof img.iccName !== 'string') throw new Error('挿絵のICCプロファイル名が不正です');
   }
   if (new Set(images.map((i) => i.id)).size !== images.length) throw new Error('挿絵のIDが重複しています');

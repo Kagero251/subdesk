@@ -190,6 +190,45 @@ async function decodePng(png) {
   return { color, alpha: hasAlpha ? alpha : null, colorChannels, outDepth };
 }
 
+// Judge whether an illustration will print on the K plate only in
+// PDF/X-1a, using exactly the same criteria as the export paths:
+// gray mode, CMYK with no CMY anywhere, or RGB/PNG whose every
+// white-composited pixel has R=G=B.
+export async function judgeMonochrome(dataUrl) {
+  if (isStoredIllustration(dataUrl)) {
+    const img = await decodeStoredIllustration(dataUrl);
+    if (img.mode === 'gray') return true;
+    const pixels = img.width * img.height;
+    if (img.mode === 'cmyk') {
+      for (let px = 0; px < pixels; px++) {
+        if (img.planes[0][px] || img.planes[1][px] || img.planes[2][px]) return false;
+      }
+      return true;
+    }
+    for (let px = 0; px < pixels; px++) {
+      const a = img.alpha ? img.alpha[px] / 255 : 1;
+      const [r, g, b] = img.planes.map((plane) => Math.round(plane[px] * a + 255 * (1 - a)));
+      if (r !== g || g !== b) return false;
+    }
+    return true;
+  }
+  const png = parsePng(dataUrlBytes(dataUrl));
+  const { color, alpha, colorChannels, outDepth } = await decodePng(png);
+  if (colorChannels === 1) return true;
+  const sampleAt = (buf, i) => outDepth === 16 ? buf[i * 2] : buf[i];
+  for (let px = 0; px < png.width * png.height; px++) {
+    let r = sampleAt(color, px * 3), g = sampleAt(color, px * 3 + 1), b = sampleAt(color, px * 3 + 2);
+    if (alpha) {
+      const a = sampleAt(alpha, px) / 255;
+      r = Math.round(r * a + 255 * (1 - a));
+      g = Math.round(g * a + 255 * (1 - a));
+      b = Math.round(b * a + 255 * (1 - a));
+    }
+    if (r !== g || g !== b) return false;
+  }
+  return true;
+}
+
 // Prepare a stored PSD composite (see psd.js) for the PDF.
 // Normal PDF: values embedded as-is (DeviceCMYK / DeviceRGB /
 // DeviceGray, alpha as SMask), lossless at 8 bits.
