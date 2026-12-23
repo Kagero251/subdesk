@@ -1,4 +1,6 @@
+import { packData, unpackData } from './zip.js?v=140';
 // Dropbox app-folder sync (OAuth2 PKCE, no client secret).
+// Payload is the ZIP form (see zip.js); legacy JSON payloads still read.
 const KEY_APP = 'subdesk-dropbox-app-key';
 const KEY_TOKEN = 'subdesk-dropbox-token';
 const KEY_VERIFIER = 'subdesk-dropbox-verifier';
@@ -95,7 +97,7 @@ export async function syncDownload() {
   if (res.status === 409) return null;
   if (!res.ok) throw new Error(`Dropboxから取得できませんでした (${res.status})`);
   const meta = JSON.parse(res.headers.get('Dropbox-API-Result') || '{}');
-  return { data: JSON.parse(await res.text()), rev: meta.rev || null };
+  return { data: await unpackData(new Uint8Array(await res.arrayBuffer())), rev: meta.rev || null };
 }
 
 export async function syncUpload(data, rev) {
@@ -107,7 +109,7 @@ export async function syncUpload(data, rev) {
       'Dropbox-API-Arg': JSON.stringify({ path: PATH, mode: rev ? { '.tag': 'update', update: rev } : 'add', mute: true }),
       'Content-Type': 'application/octet-stream',
     },
-    body: JSON.stringify(data),
+    body: await packData(data),
   });
   if (res.status === 409) {
     // The file may have been deleted on Dropbox while this device kept an

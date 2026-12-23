@@ -1,9 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=139';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=139';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=139';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=139';
-import { loadState, writeState } from './storage.js?v=139';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=139';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=140';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=140';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=140';
+import { packData, unpackData } from './zip.js?v=140';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=140';
+import { loadState, writeState } from './storage.js?v=140';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=140';
 
 
 
@@ -44,7 +45,7 @@ function flushSave() {
     $('saveState').textContent = `保存済み ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
   }).catch((err) => {
     $('saveState').textContent = '保存に失敗しました';
-    toast(`保存に失敗しました: ${err.message}。JSON書き出しで退避してください`);
+    toast(`保存に失敗しました: ${err.message}。書き出しで退避してください`);
   });
   return saveQueue;
 }
@@ -205,7 +206,7 @@ function renderSizeBreakdown() {
   const total = jsonBytes({ schemaVersion: SCHEMA_VERSION, exportedAt: '', state });
   const imagesTotal = images.reduce((sum, img) => sum + imageBytes(img), 0);
   const rows = [];
-  rows.push(`<div class="item"><span>全体（書き出しJSON）</span><small>約${fmtSize(total)}</small></div>`);
+  rows.push(`<div class="item"><span>全体（ZIP化前）</span><small>約${fmtSize(total)}</small></div>`);
   rows.push(`<div class="item"><span>挿絵 合計（${images.length}枚）</span><small>約${fmtSize(imagesTotal)}（うちbase64増し分 約${fmtSize(imagesTotal / 4)}）</small></div>`);
   const textBytesFor = (workId) => ['chapters', 'notes', 'timeline', 'relations', 'progress']
     .reduce((sum, key) => sum + jsonBytes((state[key] || []).filter((i) => (workId === null ? i.workId == null : i.workId === workId))), 0);
@@ -702,17 +703,18 @@ function bind() {
   };
   $('syncDisconnectBtn').onclick = () => { syncDisconnect(); renderSyncState(); toast('Dropboxの接続を切りました'); };
   $('sizeBox').addEventListener('toggle', (e) => { if (e.target.open) renderSizeBreakdown(); });
-  $('exportBtn').onclick = () => {
-    const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state: JSON.parse(JSON.stringify(state, (k, v) => k === '_chars' ? undefined : v)) };
-    download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.json`,
-      new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    toast('全データを書き出しました');
+  $('exportBtn').onclick = async () => {
+    try {
+      const data = { schemaVersion: SCHEMA_VERSION, exportedAt: now(), state };
+      download(`subdesk-backup-${new Date().toISOString().slice(0,10)}.zip`, await packData(data));
+      toast('全データを書き出しました');
+    } catch (err) { toast(`書き出せませんでした: ${err.message}`); }
   };
   $('importFile').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
+      const data = await unpackData(new Uint8Array(await file.arrayBuffer()));
       const validated = validateState(data);
       if (!confirm(dbBlocked
         ? '保存データを読み込めない状態です。このバックアップで復元しますか？　保存に成功するまで復元完了にはなりません。'
@@ -724,7 +726,7 @@ function bind() {
         dbBlocked = true;
         $('saveState').textContent = '復元できませんでした';
         render();
-        toast(`読み込んだデータを保存できませんでした: ${err.message}。まだ復元できていません。JSON書き出しで退避してください`);
+        toast(`読み込んだデータを保存できませんでした: ${err.message}。まだ復元できていません。書き出しで退避してください`);
         return;
       }
       dbBlocked = false;
@@ -826,7 +828,7 @@ async function init() {
   } catch (err) {
     dbBlocked = true;
     $('saveState').textContent = '保存データを読み込めませんでした';
-    toast(`保存データを読み込めませんでした: ${err.message}。上書きを避けるため編集と保存を止めています。バックアップJSONの読み込みで復元できます`);
+    toast(`保存データを読み込めませんでした: ${err.message}。上書きを避けるため編集と保存を止めています。バックアップの読み込みで復元できます`);
     render();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     return;
@@ -837,7 +839,7 @@ async function init() {
     } catch (err) {
       dbBlocked = true;
       $('saveState').textContent = '保存データが壊れています';
-      toast(`保存データの検証に失敗しました: ${err.message}。上書きを避けるため編集と保存を止めています。バックアップJSONの読み込みで復元できます`);
+      toast(`保存データの検証に失敗しました: ${err.message}。上書きを避けるため編集と保存を止めています。バックアップの読み込みで復元できます`);
       render();
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
       return;
