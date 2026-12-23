@@ -123,13 +123,13 @@ const rotatesInVertical = (ch) =>
 // Halfwidth alphanumerics and the halfwidth space form sideways runs whose
 // letter spacing follows the font's own advance widths (proportional, like
 // ordinary Latin typesetting) instead of one fixed cell per character,
-// plus a touch of extra tracking (0.02em per character, spaces included)
+// plus a touch of extra tracking (0.05em per character, spaces included)
 // so the run does not feel cramped. Cell widths are measured in whole
 // cells (1 = one Japanese character, and the advance of a halfwidth run
 // character is in em), so a run of Latin text takes more or fewer cells
 // than its character count.
 const HALFWIDTH_RUN = /[A-Za-z0-9 ]/;
-const HALFWIDTH_TRACKING = 0.02; // em, added to each halfwidth run advance
+const HALFWIDTH_TRACKING = 0.05; // em, added to each halfwidth run advance
 const isHalfwidthRun = (ch) => HALFWIDTH_RUN.test(ch);
 function cellWidth(ch, font) {
   if (!font || !isHalfwidthRun(ch)) return 1;
