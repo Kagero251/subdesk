@@ -6,6 +6,7 @@ export const emptyState = () => ({
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   splitPdfAtBlank: false,
   pdfxExport: false,
+  genericCmykSource: false,
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
@@ -42,7 +43,18 @@ export function validateState(data) {
   for (const img of images) {
     if (!img || typeof img !== 'object' || !Number.isSafeInteger(img.id) || img.id <= 0) throw new Error('挿絵の項目が不正です');
     if (typeof img.name !== 'string' || !img.name.trim() || /[\[\]\n]/.test(img.name)) throw new Error('挿絵の名前が不正です');
-    if (typeof img.data !== 'string' || !img.data.startsWith('data:image/png;base64,')) throw new Error('挿絵の画像データが不正です');
+    if (typeof img.data !== 'string'
+      || !(img.data.startsWith('data:image/png;base64,')
+        || img.data.startsWith('data:application/vnd.subdesk.illustration;base64,'))) {
+      throw new Error('挿絵の画像データが不正です');
+    }
+    if (img.preview !== undefined
+      && (typeof img.preview !== 'string' || !img.preview.startsWith('data:image/png;base64,'))) {
+      throw new Error('挿絵のプレビューが不正です');
+    }
+    if (img.format !== undefined && !['png', 'psd'].includes(img.format)) throw new Error('挿絵の形式が不正です');
+    if (img.colorMode !== undefined && !['cmyk', 'rgb', 'gray'].includes(img.colorMode)) throw new Error('挿絵のカラーモードが不正です');
+    if (img.iccName !== undefined && img.iccName !== null && typeof img.iccName !== 'string') throw new Error('挿絵のICCプロファイル名が不正です');
   }
   if (new Set(images.map((i) => i.id)).size !== images.length) throw new Error('挿絵のIDが重複しています');
   if (new Set(images.map((i) => i.name)).size !== images.length) throw new Error('挿絵の名前が重複しています');
@@ -51,9 +63,14 @@ export function validateState(data) {
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
   const pdfxExport = st.pdfxExport === undefined ? false : st.pdfxExport;
   if (typeof pdfxExport !== 'boolean') throw new Error('PDF/X-1aの設定が不正です');
-  // Removed settings, ignored in old data: genericCmykSource (ver.1.23
-  // only) and subsetFont (subsetting is always on since ver.1.15).
-  const { genericCmykSource: _g, subsetFont: _s, ...restState } = st;
+  // Generic CMYK premise conversion for CMYK PSD illustrations
+  // (ver.1.23 briefly, removed ver.1.24, restored ver.1.30 for PSD).
+  // Optional so data saved before it existed still loads.
+  const genericCmykSource = st.genericCmykSource === undefined ? false : st.genericCmykSource;
+  if (typeof genericCmykSource !== 'boolean') throw new Error('Generic CMYK前提の設定が不正です');
+  // Removed setting, ignored in old data: subsetFont (subsetting is
+  // always on since ver.1.15).
+  const { subsetFont: _s, ...restState } = st;
   if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
   if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
   if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
@@ -67,5 +84,5 @@ export function validateState(data) {
   // timeline items gain title/body, legacy relation text is kept as-is.
   const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
   const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
-  return { ...emptyState(), ...restState, progress, timeline, images, splitPdfAtBlank, pdfxExport, schemaVersion: SCHEMA_VERSION, nextId };
+  return { ...emptyState(), ...restState, progress, timeline, images, splitPdfAtBlank, pdfxExport, genericCmykSource, schemaVersion: SCHEMA_VERSION, nextId };
 }

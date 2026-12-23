@@ -1,8 +1,9 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=129';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=129';
-import { loadCmykProfile } from './cmyk.js?v=129';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=130';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=130';
+import { loadCmykProfile, profileDescription } from './cmyk.js?v=130';
+import { isStoredIllustration, decodeStoredIllustration } from './psd.js?v=130';
 
-export { loadCmykProfile };
+export { loadCmykProfile, profileDescription };
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -59,7 +60,8 @@ export function colophonLines(work) {
 }
 
 // ---------- illustrations ----------
-// Prepare a stored PNG (data URL) for lossless embedding in the PDF.
+// Prepare a stored illustration (PNG data URL, or a PSD composite
+// stored by psd.js) for embedding in the PDF.
 // Opaque, non-interlaced PNGs keep their IDAT stream untouched (PDF reads it
 // with FlateDecode + PNG predictors). Images with alpha/transparency or
 // interlacing are decoded losslessly and split into colour + SMask streams.
@@ -188,7 +190,88 @@ async function decodePng(png) {
   return { color, alpha: hasAlpha ? alpha : null, colorChannels, outDepth };
 }
 
-export async function prepareIllustration(dataUrl, { cmykProfile = null } = {}) {
+// Prepare a stored PSD composite (see psd.js) for the PDF.
+// Normal PDF: values embedded as-is (DeviceCMYK / DeviceRGB /
+// DeviceGray, alpha as SMask), lossless at 8 bits.
+// PDF/X-1a: alpha composited onto white, then
+//   CMYK: values as-is, unless genericCmykSource is on, in which
+//     case they are converted from the profile embedded in the PSD
+//     (e.g. Generic CMYK Profile) to Japan Color 2001 Coated.
+//     K-only pictures stay K-only either way.
+//   RGB: sRGB premise conversion, as with PNG.
+//   Gray: K plate only.
+async function prepareStoredIllustration(dataUrl, { cmykProfile, genericCmykSource }) {
+  const img = await decodeStoredIllustration(dataUrl);
+  const pixels = img.width * img.height;
+  const colorSpace = { cmyk: 'DeviceCMYK', rgb: 'DeviceRGB', gray: 'DeviceGray' }[img.mode];
+  if (!cmykProfile) {
+    const channels = img.planes.length;
+    const out = new Uint8Array(pixels * channels);
+    for (let px = 0; px < pixels; px++) {
+      for (let c = 0; c < channels; c++) out[px * channels + c] = img.planes[c][px];
+    }
+    const main = await deflateRaw(out);
+    return {
+      width: img.width, height: img.height, bitsPerComponent: 8,
+      colorSpace, stream: main.stream, filter: main.filter, decodeParms: null,
+      smask: img.alpha ? { bitsPerComponent: 8, ...(await deflateRaw(img.alpha)) } : null,
+    };
+  }
+  const out = new Uint8Array(pixels * 4);
+  const alphaAt = (px) => img.alpha ? img.alpha[px] / 255 : 1;
+  if (img.mode === 'cmyk') {
+    let convert = null;
+    if (genericCmykSource) {
+      if (!img.icc) {
+        throw new Error('Generic CMYK Profile前提の変換には、PSDに埋め込まれたICCプロファイルが必要です。この挿絵のPSDには埋め込まれていないので、「ICCプロファイルの埋め込み」を入れて書き出し直して登録するか、チェックを外してください（外すとCMYKの値はそのまま入ります）');
+      }
+      convert = cmykProfile.convertFromCmyk(img.icc);
+    }
+    // K-only pictures (no CMY anywhere) keep their K plate as-is;
+    // converting them would add CMY colour cast and registration risk.
+    let kOnly = true;
+    for (let px = 0; px < pixels; px++) {
+      if (img.planes[0][px] || img.planes[1][px] || img.planes[2][px]) { kOnly = false; break; }
+    }
+    for (let px = 0; px < pixels; px++) {
+      const a = alphaAt(px);
+      // Composite onto white paper: ink amounts scale with alpha.
+      const ink = img.planes.map((plane) => Math.round(plane[px] * a));
+      const cmyk = convert && !kOnly ? convert(...ink) : ink;
+      out.set(cmyk, px * 4);
+    }
+  } else if (img.mode === 'gray') {
+    for (let px = 0; px < pixels; px++) {
+      const gray = Math.round(img.planes[0][px] * alphaAt(px) + 255 * (1 - alphaAt(px)));
+      out.set([0, 0, 0, 255 - gray], px * 4);
+    }
+  } else {
+    const pixelRgb = (px) => {
+      const a = alphaAt(px);
+      return img.planes.map((plane) => Math.round(plane[px] * a + 255 * (1 - a)));
+    };
+    let grayscale = true;
+    for (let px = 0; px < pixels; px++) {
+      const [r, g, b] = pixelRgb(px);
+      if (r !== g || g !== b) { grayscale = false; break; }
+    }
+    for (let px = 0; px < pixels; px++) {
+      const [r, g, b] = pixelRgb(px);
+      out.set(grayscale ? [0, 0, 0, 255 - r] : cmykProfile.convert(r, g, b), px * 4);
+    }
+  }
+  const main = await deflateRaw(out);
+  return {
+    width: img.width, height: img.height, bitsPerComponent: 8,
+    colorSpace: 'DeviceCMYK', stream: main.stream, filter: main.filter,
+    decodeParms: null, smask: null,
+  };
+}
+
+export async function prepareIllustration(dataUrl, { cmykProfile = null, genericCmykSource = false } = {}) {
+  if (isStoredIllustration(dataUrl)) {
+    return prepareStoredIllustration(dataUrl, { cmykProfile, genericCmykSource });
+  }
   const png = parsePng(dataUrlBytes(dataUrl));
   if (cmykProfile) {
     // PDF/X-1a: always decode, composite alpha onto white (no transparency

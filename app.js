@@ -1,9 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=129';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile } from './export.js?v=129';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=129';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=129';
-import { loadState, writeState } from './storage.js?v=129';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=129';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=130';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=130';
+import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=130';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=130';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=130';
+import { loadState, writeState } from './storage.js?v=130';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=130';
 
 
 
@@ -89,7 +90,7 @@ const localHasData = () => {
   if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
-  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport) return true;
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport || state.genericCmykSource) return true;
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
@@ -280,11 +281,12 @@ function render() {
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
   $('pdfxExport').checked = !!state.pdfxExport;
-  const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}`).join('|');
+  $('genericCmykSource').checked = !!state.genericCmykSource;
+  const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}:${(i.preview || '').length}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
     $('illustrationList').innerHTML = (state.images || []).map((img) =>
-      `<div class="item image-item"><img alt="" src="${img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
+      `<div class="item image-item"><img alt="" src="${img.preview || img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${img.format === 'psd' ? `PSD・${{ cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[img.colorMode] || ''}${img.iccName ? `・ICC: ${esc(img.iccName)}` : img.colorMode === 'cmyk' ? '・ICCなし' : ''} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
       || '<p class="muted">挿絵はまだありません</p>';
     document.querySelectorAll('[data-illus-insert]').forEach((b) => b.onclick = () => {
       const img = (state.images || []).find((i) => i.id === Number(b.dataset.illusInsert));
@@ -374,7 +376,7 @@ async function resolveIllustrations(pages) {
     if (Array.isArray(page) || page.type !== 'illustration') { out.push(page); continue; }
     const img = (state.images || []).find((i) => i.name === page.name);
     if (!img) throw new Error(`挿絵「${page.name}」が見つかりません。挿絵を登録するか、本文のコマンドを直してください`);
-    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmykProfile }));
+    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmykProfile, genericCmykSource: !!state.genericCmykSource }));
     out.push({ ...page, image: prepared.get(img.id) });
   }
   return out;
@@ -464,9 +466,10 @@ function bind() {
   $('blankPageBtn').onclick = () => insertCommandLine('[[白紙]]');
   $('splitPdfAtBlank').onchange = (e) => { state.splitPdfAtBlank = e.target.checked; save(); };
   $('pdfxExport').onchange = (e) => { state.pdfxExport = e.target.checked; save(); };
+  $('genericCmykSource').onchange = (e) => { state.genericCmykSource = e.target.checked; save(); };
   $('illustrationBtn').onclick = () => {
     const imgs = state.images || [];
-    if (!imgs.length) { toast('先に下の挿絵欄からPNGを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
+    if (!imgs.length) { toast('先に下の挿絵欄からPNG／PSDを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
     if (imgs.length === 1) { insertCommandLine(`[[挿絵:${imgs[0].name}]]`); return; }
     const list = imgs.map((img, i) => `${i + 1}. ${img.name}`).join('\n');
     const answer = prompt(`挿入する挿絵の番号を選んでください\n${list}`);
@@ -479,26 +482,58 @@ function bind() {
     if (!file) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const png = parsePng(bytes);
-      const name = ($('illustrationName').value.trim() || file.name.replace(/\.png$/i, '')).trim();
+      const name = ($('illustrationName').value.trim() || file.name.replace(/\.(png|psd)$/i, '')).trim();
       if (!name || /[\[\]\n]/.test(name)) { toast('挿絵の名前に [ ] や改行は使えません'); return; }
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error('画像を読み込めませんでした'));
-        reader.readAsDataURL(file);
-      });
+      // Detect by signature, not extension: PNG as before, PSD for
+      // CMYK (PNG cannot hold CMYK values or a CMYK profile).
+      const isPsd = bytes.length >= 4 && String.fromCharCode(...bytes.subarray(0, 4)) === '8BPS';
+      let record;
+      let detail;
+      if (isPsd) {
+        // Only the flattened composite is stored; layers are not kept.
+        const parsed = await parsePsdComposite(bytes);
+        const iccName = parsed.icc ? profileDescription(parsed.icc) : null;
+        record = {
+          data: await encodeStoredIllustration(parsed, iccName),
+          preview: makeIllustrationPreview(parsed),
+          width: parsed.width, height: parsed.height,
+          format: 'psd', colorMode: parsed.mode, iccName,
+        };
+        const modeLabel = { cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[parsed.mode];
+        detail = `PSD・${modeLabel}${parsed.depth === 16 ? '・16bitを8bit化' : ''}`
+          + (iccName ? `・ICC: ${iccName}` : parsed.mode === 'cmyk' ? '・ICC埋め込みなし' : '');
+      } else {
+        const png = parsePng(bytes);
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('画像を読み込めませんでした'));
+          reader.readAsDataURL(file);
+        });
+        record = {
+          data, preview: null, width: png.width, height: png.height,
+          format: 'png', colorMode: null, iccName: null,
+        };
+        detail = 'PNG';
+      }
       state.images = state.images || [];
       const existing = state.images.find((i) => i.name === name);
       if (existing) {
         if (!confirm(`挿絵「${name}」は既にあります。置き換えますか？`)) return;
-        Object.assign(existing, { data, width: png.width, height: png.height, updatedAt: now() });
+        Object.assign(existing, record, { updatedAt: now() });
+        if (!record.preview) delete existing.preview;
+        if (!record.colorMode) delete existing.colorMode;
+        if (!record.iccName) delete existing.iccName;
       } else {
-        state.images.push({ id: uid(), name, data, width: png.width, height: png.height, createdAt: now(), updatedAt: now() });
+        const image = { id: uid(), name, ...record, createdAt: now(), updatedAt: now() };
+        if (!image.preview) delete image.preview;
+        if (!image.colorMode) delete image.colorMode;
+        if (!image.iccName) delete image.iccName;
+        state.images.push(image);
       }
       $('illustrationName').value = '';
       save(); render();
-      toast(`挿絵「${name}」（${png.width}×${png.height}）を保存しました`);
+      toast(`挿絵「${name}」（${record.width}×${record.height}・${detail}）を保存しました`);
     } catch (err) { toast(`挿絵を保存できませんでした: ${err.message}`); }
   };
   $('noteCategory').onchange = () => { state.currentTimelineId = null; state.currentNoteId = null; render(); };
