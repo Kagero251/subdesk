@@ -1,10 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=135';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=135';
-import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=135';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=135';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=135';
-import { loadState, writeState } from './storage.js?v=135';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=135';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=136';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=136';
+import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=136';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=136';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=136';
+import { loadState, writeState } from './storage.js?v=136';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=136';
 
 
 
@@ -19,6 +19,11 @@ const $ = (id) => document.getElementById(id);
 const now = () => new Date().toISOString();
 const uid = () => state.nextId++;
 const work = () => state.works.find((w) => w.id === state.currentWorkId) || null;
+// Illustrations belong to a work (workId). Images registered before
+// ver.1.36 have no workId and stay visible in every work as 共通;
+// re-registering the same name inside a work scopes it to that work.
+const currentWorkKey = () => (state.currentWorkId === 0 ? null : state.currentWorkId);
+const currentImages = () => (state.images || []).filter((i) => i.workId === undefined || i.workId === currentWorkKey());
 const chapter = () => state.chapters.find((c) => c.id === state.currentChapterId) || null;
 const note = () => state.notes.find((n) => n.id === state.currentNoteId) || null;
 const timelineItem = () => state.timeline.find((t) => t.id === state.currentTimelineId) || null;
@@ -300,12 +305,12 @@ function render() {
   $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
   $('pdfxExport').checked = !!state.pdfxExport;
   $('genericCmykSource').checked = !!state.genericCmykSource;
-  const imageKey = (state.images || []).map((i) => `${i.id}:${i.name}:${i.data.length}:${(i.preview || '').length}:${i.mono}`).join('|');
+  const imageKey = `${state.currentWorkId}|` + currentImages().map((i) => `${i.id}:${i.name}:${i.data.length}:${(i.preview || '').length}:${i.mono}:${i.workId}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
-    $('illustrationList').innerHTML = (state.images || []).map((img) =>
-      `<div class="item image-item"><img alt="" src="${img.preview || img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${img.mono === true ? 'モノクロ（K版のみ） ' : img.mono === false ? 'カラー ' : '判定中… '}${img.format === 'psd' ? `PSD・${{ cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[img.colorMode] || ''}${img.iccName ? `・ICC: ${esc(img.iccName)}` : img.colorMode === 'cmyk' ? '・ICCなし' : ''} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
-      || '<p class="muted">挿絵はまだありません</p>';
+    $('illustrationList').innerHTML = currentImages().map((img) =>
+      `<div class="item image-item"><img alt="" src="${img.preview || img.data}"><span class="image-name">${esc(img.name)} <small>${img.width && img.height ? `${img.width}×${img.height} ` : ''}${img.workId === undefined ? '共通 ' : ''}${img.mono === true ? 'モノクロ（K版のみ） ' : img.mono === false ? 'カラー ' : '判定中… '}${img.format === 'psd' ? `PSD・${{ cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[img.colorMode] || ''}${img.iccName ? `・ICC: ${esc(img.iccName)}` : img.colorMode === 'cmyk' ? '・ICCなし' : ''} ` : ''}${Math.max(1, Math.round(img.data.length * 3 / 4 / 1024))}KB</small></span><button data-illus-insert="${img.id}" type="button">本文へ挿入</button><button data-illus-del="${img.id}" type="button">削除</button></div>`).join('')
+      || '<p class="muted">この作品の挿絵はまだありません</p>';
     document.querySelectorAll('[data-illus-insert]').forEach((b) => b.onclick = () => {
       const img = (state.images || []).find((i) => i.id === Number(b.dataset.illusInsert));
       if (img) insertCommandLine(`[[挿絵:${img.name}]]`);
@@ -392,7 +397,8 @@ async function resolveIllustrations(pages) {
   const out = [];
   for (const page of pages) {
     if (Array.isArray(page) || page.type !== 'illustration') { out.push(page); continue; }
-    const img = (state.images || []).find((i) => i.name === page.name);
+    const img = (state.images || []).find((i) => i.name === page.name && i.workId === currentWorkKey())
+      || (state.images || []).find((i) => i.name === page.name && i.workId === undefined);
     if (!img) throw new Error(`挿絵「${page.name}」が見つかりません。挿絵を登録するか、本文のコマンドを直してください`);
     if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmykProfile, genericCmykSource: !!state.genericCmykSource }));
     out.push({ ...page, image: prepared.get(img.id) });
@@ -451,6 +457,7 @@ function bind() {
     state.notes = state.notes.filter((n) => n.workId !== id);
     state.timeline = state.timeline.filter((i) => i.workId !== id);
     state.relations = state.relations.filter((i) => i.workId !== id);
+    state.images = (state.images || []).filter((i) => i.workId !== id);
     state.currentWorkId = state.works[0]?.id ?? null;
     state.currentChapterId = state.chapters.find((c) => c.workId === state.currentWorkId)?.id ?? null;
     save(); render();
@@ -486,7 +493,7 @@ function bind() {
   $('pdfxExport').onchange = (e) => { state.pdfxExport = e.target.checked; save(); };
   $('genericCmykSource').onchange = (e) => { state.genericCmykSource = e.target.checked; save(); };
   $('illustrationBtn').onclick = () => {
-    const imgs = state.images || [];
+    const imgs = currentImages();
     if (!imgs.length) { toast('先に下の挿絵欄からPNG／PSDを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
     if (imgs.length === 1) { insertCommandLine(`[[挿絵:${imgs[0].name}]]`); return; }
     const list = imgs.map((img, i) => `${i + 1}. ${img.name}`).join('\n');
@@ -534,12 +541,16 @@ function bind() {
         };
         detail = 'PNG';
       }
+      record.workId = currentWorkKey();
       record.mono = await judgeMonochrome(record.data);
       detail += record.mono ? '・モノクロ（K版のみ）' : '・カラー';
       state.images = state.images || [];
-      const existing = state.images.find((i) => i.name === name);
+      const existing = state.images.find((i) => i.name === name && i.workId === record.workId)
+        || state.images.find((i) => i.name === name && i.workId === undefined);
       if (existing) {
-        if (!confirm(`挿絵「${name}」は既にあります。置き換えますか？`)) return;
+        if (!confirm(existing.workId === undefined && record.workId !== null
+          ? `挿絵「${name}」は全作品共通で登録されています。この作品用に置き換えますか？`
+          : `挿絵「${name}」は既にあります。置き換えますか？`)) return;
         Object.assign(existing, record, { updatedAt: now() });
         if (!record.preview) delete existing.preview;
         if (!record.colorMode) delete existing.colorMode;

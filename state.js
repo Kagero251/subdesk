@@ -54,11 +54,13 @@ export function validateState(data) {
     }
     if (img.format !== undefined && !['png', 'psd'].includes(img.format)) throw new Error('挿絵の形式が不正です');
     if (img.colorMode !== undefined && !['cmyk', 'rgb', 'gray'].includes(img.colorMode)) throw new Error('挿絵のカラーモードが不正です');
+    if (img.workId !== undefined && img.workId !== null && (!Number.isSafeInteger(img.workId) || img.workId <= 0)) throw new Error('挿絵の作品が不正です');
     if (img.mono !== undefined && typeof img.mono !== 'boolean') throw new Error('挿絵のモノクロ判定が不正です');
     if (img.iccName !== undefined && img.iccName !== null && typeof img.iccName !== 'string') throw new Error('挿絵のICCプロファイル名が不正です');
   }
+  for (const img of images) if (img.workId != null && !workIds.has(img.workId)) throw new Error('挿絵の作品参照が不正です');
   if (new Set(images.map((i) => i.id)).size !== images.length) throw new Error('挿絵のIDが重複しています');
-  if (new Set(images.map((i) => i.name)).size !== images.length) throw new Error('挿絵の名前が重複しています');
+  if (new Set(images.map((i) => `${i.workId === undefined ? 'common' : i.workId}:${i.name}`)).size !== images.length) throw new Error('挿絵の名前が重複しています');
   // Optional so data saved before this setting existed still loads.
   const splitPdfAtBlank = st.splitPdfAtBlank === undefined ? false : st.splitPdfAtBlank;
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
