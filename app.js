@@ -1,10 +1,10 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=130';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=130';
-import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=130';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=130';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=130';
-import { loadState, writeState } from './storage.js?v=130';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=130';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=134';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=134';
+import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=134';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=134';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=134';
+import { loadState, writeState } from './storage.js?v=134';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=134';
 
 
 
