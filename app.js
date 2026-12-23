@@ -1,10 +1,9 @@
-import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=136';
-import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile, profileDescription } from './export.js?v=136';
-import { parsePsdComposite, encodeStoredIllustration, makeIllustrationPreview } from './psd.js?v=136';
-import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=136';
-import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=136';
-import { loadState, writeState } from './storage.js?v=136';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=136';
+import { layoutVertical, buildVerticalPdf, collectUsedGlyphs, parsePng, splitPages, subsetFontBytes } from './vertical-pdf.js?v=137';
+import { download, loadFont, releaseFont, colophonLines, prepareIllustration, judgeMonochrome, deflateBytes, loadCmykProfile } from './export.js?v=137';
+import { SCHEMA_VERSION, emptyState, validateState } from './state.js?v=137';
+import { syncAppKey, setSyncAppKey, syncConnected, syncDisconnect, syncConnect, syncHandleRedirect, syncDownload, syncUpload } from './sync.js?v=137';
+import { loadState, writeState } from './storage.js?v=137';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=137';
 
 
 
@@ -95,7 +94,7 @@ const localHasData = () => {
   if (localStorage.getItem('subdesk-edited')) return true;
   // Untouched initial state only: no works, or one default work with one
   // empty default chapter and nothing else. Any title/metadata edit counts.
-  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport || state.genericCmykSource) return true;
+  if (state.notes.length || state.timeline.length || state.relations.length || state.progress.length || (state.images || []).length || state.splitPdfAtBlank || state.pdfxExport) return true;
   if (state.works.length === 0) return state.chapters.length > 0;
   if (state.works.length > 1) return true;
   const w = state.works[0];
@@ -304,7 +303,6 @@ function render() {
     .map((p) => `<div class="item"><span>${esc(p.text)}</span><small>${esc(p.date)}</small></div>`).join('') || '<p class="muted">まだありません</p>';
   $('splitPdfAtBlank').checked = !!state.splitPdfAtBlank;
   $('pdfxExport').checked = !!state.pdfxExport;
-  $('genericCmykSource').checked = !!state.genericCmykSource;
   const imageKey = `${state.currentWorkId}|` + currentImages().map((i) => `${i.id}:${i.name}:${i.data.length}:${(i.preview || '').length}:${i.mono}:${i.workId}`).join('|');
   if (render._imageKey !== imageKey) {
     render._imageKey = imageKey;
@@ -400,7 +398,7 @@ async function resolveIllustrations(pages) {
     const img = (state.images || []).find((i) => i.name === page.name && i.workId === currentWorkKey())
       || (state.images || []).find((i) => i.name === page.name && i.workId === undefined);
     if (!img) throw new Error(`挿絵「${page.name}」が見つかりません。挿絵を登録するか、本文のコマンドを直してください`);
-    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmykProfile, genericCmykSource: !!state.genericCmykSource }));
+    if (!prepared.has(img.id)) prepared.set(img.id, await prepareIllustration(img.data, { cmykProfile }));
     out.push({ ...page, image: prepared.get(img.id) });
   }
   return out;
@@ -491,10 +489,9 @@ function bind() {
   $('blankPageBtn').onclick = () => insertCommandLine('[[白紙]]');
   $('splitPdfAtBlank').onchange = (e) => { state.splitPdfAtBlank = e.target.checked; save(); };
   $('pdfxExport').onchange = (e) => { state.pdfxExport = e.target.checked; save(); };
-  $('genericCmykSource').onchange = (e) => { state.genericCmykSource = e.target.checked; save(); };
   $('illustrationBtn').onclick = () => {
     const imgs = currentImages();
-    if (!imgs.length) { toast('先に下の挿絵欄からPNG／PSDを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
+    if (!imgs.length) { toast('先に下の挿絵欄からPNGを保存してください'); document.getElementById('illustrationBox')?.scrollIntoView({ behavior: 'smooth' }); return; }
     if (imgs.length === 1) { insertCommandLine(`[[挿絵:${imgs[0].name}]]`); return; }
     const list = imgs.map((img, i) => `${i + 1}. ${img.name}`).join('\n');
     const answer = prompt(`挿入する挿絵の番号を選んでください\n${list}`);
@@ -507,40 +504,26 @@ function bind() {
     if (!file) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const name = ($('illustrationName').value.trim() || file.name.replace(/\.(png|psd)$/i, '')).trim();
+      const name = ($('illustrationName').value.trim() || file.name.replace(/\.png$/i, '')).trim();
       if (!name || /[\[\]\n]/.test(name)) { toast('挿絵の名前に [ ] や改行は使えません'); return; }
-      // Detect by signature, not extension: PNG as before, PSD for
-      // CMYK (PNG cannot hold CMYK values or a CMYK profile).
-      const isPsd = bytes.length >= 4 && String.fromCharCode(...bytes.subarray(0, 4)) === '8BPS';
-      let record;
-      let detail;
-      if (isPsd) {
-        // Only the flattened composite is stored; layers are not kept.
-        const parsed = await parsePsdComposite(bytes);
-        const iccName = parsed.icc ? profileDescription(parsed.icc) : null;
-        record = {
-          data: await encodeStoredIllustration(parsed, iccName),
-          preview: makeIllustrationPreview(parsed),
-          width: parsed.width, height: parsed.height,
-          format: 'psd', colorMode: parsed.mode, iccName,
-        };
-        const modeLabel = { cmyk: 'CMYK', rgb: 'RGB', gray: 'グレースケール' }[parsed.mode];
-        detail = `PSD・${modeLabel}${parsed.depth === 16 ? '・16bitを8bit化' : ''}`
-          + (iccName ? `・ICC: ${iccName}` : parsed.mode === 'cmyk' ? '・ICC埋め込みなし' : '');
-      } else {
-        const png = parsePng(bytes);
-        const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(new Error('画像を読み込めませんでした'));
-          reader.readAsDataURL(file);
-        });
-        record = {
-          data, preview: null, width: png.width, height: png.height,
-          format: 'png', colorMode: null, iccName: null,
-        };
-        detail = 'PNG';
+      // PNG only (PSD acceptance removed in ver.1.37; illustrations
+      // registered from PSD before that still export as stored).
+      if (bytes.length >= 4 && String.fromCharCode(...bytes.subarray(0, 4)) === '8BPS') {
+        toast('PSDは受け付けていません。sRGB（IEC61966-2.1）のPNGで書き出してください');
+        return;
       }
+      const png = parsePng(bytes);
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('画像を読み込めませんでした'));
+        reader.readAsDataURL(file);
+      });
+      const record = {
+        data, preview: null, width: png.width, height: png.height,
+        format: 'png', colorMode: null, iccName: null,
+      };
+      let detail = 'PNG';
       record.workId = currentWorkKey();
       record.mono = await judgeMonochrome(record.data);
       detail += record.mono ? '・モノクロ（K版のみ）' : '・カラー';

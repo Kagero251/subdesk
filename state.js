@@ -6,7 +6,6 @@ export const emptyState = () => ({
   works: [], chapters: [], notes: [], timeline: [], relations: [], progress: [], images: [],
   splitPdfAtBlank: false,
   pdfxExport: false,
-  genericCmykSource: false,
   currentWorkId: null, currentChapterId: null, currentNoteId: null, currentTimelineId: null,
   nextId: 1,
 });
@@ -66,26 +65,8 @@ export function validateState(data) {
   if (typeof splitPdfAtBlank !== 'boolean') throw new Error('PDF分割の設定が不正です');
   const pdfxExport = st.pdfxExport === undefined ? false : st.pdfxExport;
   if (typeof pdfxExport !== 'boolean') throw new Error('PDF/X-1aの設定が不正です');
-  // Generic CMYK premise conversion for CMYK PSD illustrations
-  // (ver.1.23 briefly, removed ver.1.24, restored ver.1.30 for PSD).
-  // Optional so data saved before it existed still loads.
-  const genericCmykSource = st.genericCmykSource === undefined ? false : st.genericCmykSource;
-  if (typeof genericCmykSource !== 'boolean') throw new Error('Generic CMYK前提の設定が不正です');
-  // Removed setting, ignored in old data: subsetFont (subsetting is
-  // always on since ver.1.15).
-  const { subsetFont: _s, ...restState } = st;
-  if (st.currentWorkId != null && st.currentWorkId !== 0 && !workIds.has(st.currentWorkId)) throw new Error('現在の作品参照が不正です');
-  if (st.currentChapterId != null && !st.chapters.some((c) => c.id === st.currentChapterId)) throw new Error('現在の章参照が不正です');
-  if (st.currentNoteId != null && !st.notes.some((n) => n.id === st.currentNoteId)) throw new Error('現在のメモ参照が不正です');
-  if (st.currentTimelineId != null && !st.timeline.some((t) => t.id === st.currentTimelineId)) throw new Error('現在の年表参照が不正です');
-  if (st.nextId !== undefined && !Number.isSafeInteger(st.nextId)) throw new Error('nextId が不正です');
-  const maxId = Math.max(0, ...['works','chapters','notes','timeline','relations','progress'].flatMap((k) => st[k].map((i) => i.id)), ...images.map((i) => i.id));
-  // IDs may overlap across collections in migrated data; uid() uses one shared
-  // counter, so keeping nextId above every existing ID prevents new collisions.
-  const nextId = (Number.isSafeInteger(st.nextId) && st.nextId > maxId) ? st.nextId : maxId + 1;
-  // v1 -> v2 migration: progress gains workId (null = uncategorised),
-  // timeline items gain title/body, legacy relation text is kept as-is.
-  const progress = st.progress.map((pr) => ({ workId: null, ...pr }));
-  const timeline = st.timeline.map((t) => ({ title: t.title || t.text || '', body: t.body || t.detail || '', ...t }));
-  return { ...emptyState(), ...restState, progress, timeline, images, splitPdfAtBlank, pdfxExport, genericCmykSource, schemaVersion: SCHEMA_VERSION, nextId };
+  const { genericCmykSource: _removedGeneric, ...restState } = st;
+  const allIds = [...st.works, ...st.chapters, ...st.notes, ...st.timeline, ...st.relations, ...st.progress, ...images].map((i) => i.id);
+  const nextId = Math.max(Number.isSafeInteger(st.nextId) ? st.nextId : 1, ...allIds.map((id) => id + 1), 1);
+  return { ...emptyState(), ...restState, progress: st.progress, timeline: st.timeline, images, splitPdfAtBlank, pdfxExport, schemaVersion: SCHEMA_VERSION, nextId };
 }

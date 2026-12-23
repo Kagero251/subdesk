@@ -1,9 +1,9 @@
-import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=136';
-import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=136';
-import { loadCmykProfile, profileDescription } from './cmyk.js?v=136';
-import { isStoredIllustration, decodeStoredIllustration } from './psd.js?v=136';
+import { parseTtfCmap, parsePng } from './vertical-pdf.js?v=137';
+import { NOTICE_PRESETS, ADULT_NOTICES } from './notices.js?v=137';
+import { loadCmykProfile } from './cmyk.js?v=137';
+import { isStoredIllustration, decodeStoredIllustration } from './psd.js?v=137';
 
-export { loadCmykProfile, profileDescription };
+export { loadCmykProfile };
 
 export function download(name, blob) {
   const a = document.createElement('a');
@@ -229,17 +229,13 @@ export async function judgeMonochrome(dataUrl) {
   return true;
 }
 
-// Prepare a stored PSD composite (see psd.js) for the PDF.
-// Normal PDF: values embedded as-is (DeviceCMYK / DeviceRGB /
-// DeviceGray, alpha as SMask), lossless at 8 bits.
-// PDF/X-1a: alpha composited onto white, then
-//   CMYK: values as-is, unless genericCmykSource is on, in which
-//     case they are converted from the profile embedded in the PSD
-//     (e.g. Generic CMYK Profile) to Japan Color 2001 Coated.
-//     K-only pictures stay K-only either way.
-//   RGB: sRGB premise conversion, as with PNG.
-//   Gray: K plate only.
-async function prepareStoredIllustration(dataUrl, { cmykProfile, genericCmykSource }) {
+// Prepare an illustration stored from PSD in ver.1.30-1.36 (see
+// psd.js) for the PDF. PSD acceptance was removed in ver.1.37, but
+// already-stored illustrations keep exporting: normal PDF embeds
+// the values as-is (DeviceCMYK / DeviceRGB / DeviceGray, alpha as
+// SMask); PDF/X-1a composites alpha onto white, CMYK values as-is,
+// RGB through the sRGB premise conversion, gray on the K plate.
+async function prepareStoredIllustration(dataUrl, { cmykProfile }) {
   const img = await decodeStoredIllustration(dataUrl);
   const pixels = img.width * img.height;
   const colorSpace = { cmyk: 'DeviceCMYK', rgb: 'DeviceRGB', gray: 'DeviceGray' }[img.mode];
@@ -259,25 +255,10 @@ async function prepareStoredIllustration(dataUrl, { cmykProfile, genericCmykSour
   const out = new Uint8Array(pixels * 4);
   const alphaAt = (px) => img.alpha ? img.alpha[px] / 255 : 1;
   if (img.mode === 'cmyk') {
-    let convert = null;
-    if (genericCmykSource) {
-      if (!img.icc) {
-        throw new Error('Generic CMYK Profile前提の変換には、PSDに埋め込まれたICCプロファイルが必要です。この挿絵のPSDには埋め込まれていないので、「ICCプロファイルの埋め込み」を入れて書き出し直して登録するか、チェックを外してください（外すとCMYKの値はそのまま入ります）');
-      }
-      convert = cmykProfile.convertFromCmyk(img.icc);
-    }
-    // K-only pictures (no CMY anywhere) keep their K plate as-is;
-    // converting them would add CMY colour cast and registration risk.
-    let kOnly = true;
-    for (let px = 0; px < pixels; px++) {
-      if (img.planes[0][px] || img.planes[1][px] || img.planes[2][px]) { kOnly = false; break; }
-    }
     for (let px = 0; px < pixels; px++) {
       const a = alphaAt(px);
       // Composite onto white paper: ink amounts scale with alpha.
-      const ink = img.planes.map((plane) => Math.round(plane[px] * a));
-      const cmyk = convert && !kOnly ? convert(...ink) : ink;
-      out.set(cmyk, px * 4);
+      out.set(img.planes.map((plane) => Math.round(plane[px] * a)), px * 4);
     }
   } else if (img.mode === 'gray') {
     for (let px = 0; px < pixels; px++) {
@@ -307,9 +288,9 @@ async function prepareStoredIllustration(dataUrl, { cmykProfile, genericCmykSour
   };
 }
 
-export async function prepareIllustration(dataUrl, { cmykProfile = null, genericCmykSource = false } = {}) {
+export async function prepareIllustration(dataUrl, { cmykProfile = null } = {}) {
   if (isStoredIllustration(dataUrl)) {
-    return prepareStoredIllustration(dataUrl, { cmykProfile, genericCmykSource });
+    return prepareStoredIllustration(dataUrl, { cmykProfile });
   }
   const png = parsePng(dataUrlBytes(dataUrl));
   if (cmykProfile) {
